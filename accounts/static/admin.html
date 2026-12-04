@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>管理控制台</title><link rel="stylesheet" href="/static/style.css"><script src="/static/portal-common.js" defer></script><script src="/static/admin-portal.js" defer></script><link rel="stylesheet" href="/static/admin.css"><script src="/static/admin-costs.js" defer></script><script src="/static/admin.js" defer></script><script src="/static/model-manager.js" defer></script><script src="/static/notice-manager.js" defer></script></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>管理控制台</title><link rel="stylesheet" href="/static/style.css"><script src="/static/portal-common.js" defer></script><script src="/static/admin-portal.js" defer></script><link rel="stylesheet" href="/static/admin.css"><script src="/static/admin-costs.js" defer></script><script src="/static/admin.js" defer></script><script src="/static/model-manager.js" defer></script><script src="/static/notice-manager.js" defer></script><script src="/static/bulk-mail.js" defer></script></head>
 <body class="admin-console"><header><div><span class="eyebrow">HELIX</span><h1 id="page-title">管理控制台</h1></div><div class="header-actions"><nav class="header-links" aria-label="客户端下载与开源项目"><a class="project-link" href="https://github.com/dollarser/helix-agent" target="_blank" rel="noopener noreferrer">GitHub 项目 <span aria-hidden="true">↗</span></a><a class="client-download" href="https://modelscope.cn/datasets/dollars/Helix/tree/master/releases" target="_blank" rel="noopener noreferrer" aria-label="下载 Helix 客户端（ModelScope，新窗口打开）"><span aria-hidden="true">↓</span> 下载客户端</a></nav><a class="portal-link" href="/">返回我的账号</a><div id="identity"></div></div></header><main><div id="message" role="status" aria-live="polite"></div><div id="workspace" hidden><nav class="admin-navigation" aria-label="管理导航">
 <div class="admin-nav-group"><p>业务管理</p><ul>
 <li><a href="/admin" data-tab="admin" id="admin-tab">用户管理</a></li>
 <li><a href="/admin#models" data-tab="models">模型管理</a></li>
-<li><a href="/admin#notices" data-tab="notices">用户通告</a></li>
+<li><a href="/admin#notices" data-tab="notices">用户通告</a></li><li><a href="/admin#bulk-mail" data-tab="bulk-mail">群发邮件</a></li>
 </ul></div>
 <div class="admin-nav-group"><p>站点运维</p><ul>
 <li><a href="/admin#settings" data-tab="settings">全局配置</a></li>
@@ -75,5 +75,19 @@
 
 </section>
 <section id="alerts-panel" hidden><h2>告警中心</h2><p>管理员通知接收地址：<a href="/admin#alerts">https://accounts.hilex.me/admin#alerts</a>。站内告警默认在此显示。重要问题每 15 分钟检查，待核对额度每小时检查；同一持续问题只通知一次。打开告警中心或手动刷新时查询未读数，不进行自动轮询。</p><div class="inline"><label>显示<select id="inbox-filter"><option value="all">全部通知</option><option value="unread">未读通知</option></select></label><button id="refresh-inbox" class="secondary">刷新</button><button id="read-inbox-page" disabled class="secondary">本页标为已读</button><button id="show-operational-alerts" class="secondary">查看运行告警</button></div><p id="inbox-summary"></p><p id="inbox-load-status" class="load-status" role="status"></p><div id="inbox-list"></div><div class="pagination"><button id="inbox-prev" disabled class="secondary">上一页</button><span id="inbox-page"></span><button id="inbox-next" disabled class="secondary">下一页</button></div><p>已读仅表示你看过通知，不会解除故障或影响其他管理员的未读状态。</p><details id="runtime-alerts"><summary>运行告警与投递测试</summary><p class="load-status" id="runtime-alerts-status" role="status"></p><p id="notification-status"></p><button type="button" id="test-notification" class="secondary">发送测试通知</button><pre id="notification-deliveries"></pre><button id="load-operations" class="secondary">刷新运行告警</button><div id="operational-alerts"></div></details></section>
+<section id="bulk-mail-panel" hidden>
+<h2>群发邮件</h2><p>收件人限已验证邮箱且账号启用的用户。每人单独发送，邮件服务器接收后仍可能被邮箱过滤。</p>
+<form id="bulk-mail-form">
+<label>收件范围 <select id="bulk-mail-audience"><option value="users">手动选择</option><option value="all">全部符合条件的用户</option></select></label>
+<p id="bulk-mail-selected" aria-live="polite"></p>
+<label>主题 <input name="subject" required maxlength="120"></label>
+<label>纯文本正文 <textarea name="body" rows="8" required maxlength="8000" placeholder="可以填写 HTTPS 下载链接"></textarea></label>
+<button id="bulk-mail-submit" type="submit" disabled>确认发送</button>
+</form>
+<div id="bulk-mail-manual"><form id="bulk-mail-search-form"><label>搜索收件人 <input id="bulk-mail-search" maxlength="120" placeholder="邮箱或显示名"></label><button type="submit">搜索</button></form>
+<div id="bulk-mail-recipients"></div><button type="button" id="bulk-mail-more" hidden>加载更多收件人</button></div>
+<p id="bulk-mail-status" role="status"></p>
+<h3>发送记录</h3><button type="button" id="bulk-mail-refresh">刷新进度</button><ul id="bulk-mail-history"></ul>
+</section>
 <section id="notices-panel" hidden><h2>发布与管理用户通告</h2><p>正文为纯文本。发布后内容和接收范围固定；如需修改，请撤回后新建通告。全体账号包含发布后注册的新账号。</p><h3 id="notice-edit-status">新建草稿</h3><form id="notice-form"><label>标题<input name="title" maxlength="160" required></label><label>正文<textarea name="body" maxlength="8000" rows="6" required></textarea></label><label>重要程度<select name="priority"><option value="normal">普通</option><option value="important">重要</option></select></label><label>接收范围<select name="audience"><option value="all">全体账号</option><option value="users">指定账号</option></select></label><label>指定账号 ID（逗号分隔，最多100个；在账号管理中查看）<input name="user_ids" placeholder="例如 12,34"></label><label>生效时间（本地时区，留空立即）<input name="starts_at" type="datetime-local"></label><label>过期时间（本地时区，留空长期有效）<input name="expires_at" type="datetime-local"></label><button>保存草稿</button><button id="notice-reset" type="button" class="secondary">取消编辑 / 新建</button></form><p id="notices-load-status" class="load-status" role="status"></p><div id="notice-admin-items"></div><p id="notice-admin-page"></p><button id="notice-admin-prev" disabled>上一页</button><button id="notice-admin-next" disabled>下一页</button></section>
 </div></div></main><footer>账号权限 · 服务运维</footer></body></html>

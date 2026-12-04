@@ -52,6 +52,7 @@ const adminSections = [
   "operations",
   "alerts",
   "notices",
+  "bulk-mail",
 ];
 function adminLocation() {
   const account = location.pathname.match(/^\/admin\/users\/([1-9]\d*)$/);
@@ -93,6 +94,7 @@ async function syncAdminRoute() {
   else if (name === "costs") void window.adminCosts.load();
   else if (name === "alerts") await window.adminUI.loadInbox();
   else if (name === "notices") await window.noticeManager.load();
+  else if (name === "bulk-mail") await window.bulkMail.load();
 }
 async function navigateAdmin(route) {
   if (adminLocation() !== route) {

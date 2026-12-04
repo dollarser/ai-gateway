@@ -116,6 +116,24 @@ def handle(route):
     data = req.post_data_json if req.method in ["POST", "PATCH"] else None
     if data is not None:
         mutations.append((path, data))
+    if path == "/admin/bulk-mail/recipients":
+        return respond(
+            {
+                "items": [
+                    {
+                        "id": 7,
+                        "display_name": "Release tester",
+                        "email": "tester@example.net",
+                    }
+                ],
+                "next": None,
+                "total": 1,
+            }
+        )
+    if path == "/admin/bulk-mail":
+        if req.method == "POST":
+            return respond({"id": data["id"], "total": 1}, 202)
+        return respond({"items": [], "configured": True})
     if path == "/account/notices/unread-count":
         if notice_failure[0]:
             return respond({"detail": "temporary failure"}, 503)
@@ -736,6 +754,21 @@ with sync_playwright() as p:
     page.goto("https://accounts.test/admin#notices")
     page.locator("#notice-admin-items button").filter(has_text="撤回").click()
     page.locator("#notice-admin-items").get_by_text("已撤回", exact=False).wait_for()
+    page.locator('[data-tab="bulk-mail"]').click()
+    page.locator("#bulk-mail-recipients input").wait_for()
+    for audience in ("users", "all"):
+        page.locator("#bulk-mail-audience").select_option(audience)
+        if audience == "users":
+            page.locator("#bulk-mail-recipients input").check()
+        page.locator("#bulk-mail-form [name=subject]").fill("Helix 正式版")
+        page.locator("#bulk-mail-form [name=body]").fill(
+            "正式版下载 https://example.net/release"
+        )
+        page.locator("#bulk-mail-submit").click()
+        page.get_by_text("已加入发送队列，共 1 人。", exact=True).wait_for()
+        assert mutations[-1][0] == "/admin/bulk-mail"
+        assert mutations[-1][1]["audience"] == audience
+        assert mutations[-1][1]["user_ids"] == ([7] if audience == "users" else [])
     page.goto("https://accounts.test/#notices")
     page.get_by_text("暂无通告", exact=True).wait_for()
     users[0]["role"] = "user"

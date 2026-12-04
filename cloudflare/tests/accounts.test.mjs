@@ -2,6 +2,7 @@ import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { Miniflare } from "miniflare";
+import { bulkMailRoute, deliverBulkMail } from "../src/bulk-mail.mjs";
 import { proxySpeech } from "../src/audio.mjs";
 import { edgeAPI } from "../src/edge.mjs";
 import { Store } from "../src/store.mjs";
@@ -6406,4 +6407,97 @@ test("Email change routes reject API keys, wrong CSRF and unavailable current-pa
     },
   );
   assert.equal(badPassword.status, 403);
+});
+
+test("Bulk mail queues only verified enabled users, deduplicates and records outcomes", async () => {
+  const store = new Store(db);
+  const selected = [];
+  for (const [name, enabled, verified] of [
+    ["campaign-ok", 1, 123],
+    ["campaign-fail", 1, 123],
+    ["campaign-unverified", 1, null],
+    ["campaign-disabled", 0, 123],
+  ]) {
+    const row = await store.first(
+      "INSERT INTO users(display_name,password,role,services,rpm,daily_requests,concurrency,created,email,enabled,email_verified_at) VALUES(?,'disabled','user','[]',0,0,1,unixepoch(),?,?,?) RETURNING id",
+      name,
+      name + "@example.invalid",
+      enabled,
+      verified,
+    );
+    selected.push(row.id);
+  }
+  const request = new Request("https://accounts.test/admin/bulk-mail", {
+    method: "POST",
+  });
+  const data = {
+    id: crypto.randomUUID(),
+    subject: "正式版",
+    body: "Updates",
+    audience: "users",
+    user_ids: selected,
+  };
+  const jobs = [];
+  const deliveries = [];
+  const send = async (_, email, subject, body) => {
+    deliveries.push(email);
+    assert.equal(subject, data.subject);
+    assert.equal(body, data.body);
+    if (email.includes("-fail")) throw new Error("smtp_rejected");
+  };
+  const invoke = (user) =>
+    bulkMailRoute(
+      request,
+      store,
+      registrationEnv,
+      user,
+      async () => data,
+      send,
+      { waitUntil: (p) => jobs.push(p) },
+    );
+  await assert.rejects(invoke({ id: 1, role: "user" }), { status: 403 });
+  const actor = { id: 1, role: "admin" };
+  assert.deepEqual(await (await invoke(actor)).json(), {
+    id: data.id,
+    total: 2,
+  });
+  assert.equal((await invoke(actor)).status, 202);
+  await Promise.all([...jobs, deliverBulkMail(store, registrationEnv, send)]);
+  assert.deepEqual(deliveries.sort(), [
+    "campaign-fail@example.invalid",
+    "campaign-ok@example.invalid",
+  ]);
+  assert.deepEqual(
+    (
+      await store.all(
+        "SELECT status FROM mail_campaign_recipients WHERE campaign_id=? ORDER BY status",
+        data.id,
+      )
+    ).map((r) => r.status),
+    ["accepted", "failed"],
+  );
+
+  const all = {
+    ...data,
+    id: crypto.randomUUID(),
+    audience: "all",
+    user_ids: [],
+  };
+  const queued = [];
+  const result = await bulkMailRoute(
+    request,
+    store,
+    registrationEnv,
+    actor,
+    async () => all,
+    async () => {},
+    { waitUntil: (p) => queued.push(p) },
+  );
+  const count = (
+    await store.first(
+      "SELECT count(*) n FROM users WHERE enabled=1 AND email IS NOT NULL AND email_verified_at>0",
+    )
+  ).n;
+  assert.equal((await result.json()).total, count);
+  await Promise.all(queued);
 });

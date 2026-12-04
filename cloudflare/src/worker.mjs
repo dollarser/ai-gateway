@@ -1,3 +1,4 @@
+import { bulkMailRoute, deliverBulkMail } from "./bulk-mail.mjs";
 import {
   CLOUD_TEXT_BODY_LIMIT,
   CLOUD_TEXT_MODELS,
@@ -27,7 +28,7 @@ import {
   verifyRegistrationCode,
 } from "./registration.mjs";
 import { mailConfiguration } from "./smtp-core.mjs";
-import { sendRegistrationEmail } from "./mail.mjs";
+import { sendCampaignEmail, sendRegistrationEmail } from "./mail.mjs";
 import { noticesRoute } from "./notices.mjs";
 import { enqueueAlerts, deliverNotifications } from "./notifications.mjs";
 import { monitor, maintenance } from "./operations.mjs";
@@ -646,6 +647,16 @@ async function route(request, env, ctx) {
     );
     if (response) return response;
   }
+  if (p === "/admin/bulk-mail" || p.startsWith("/admin/bulk-mail/"))
+    return bulkMailRoute(
+      request,
+      store,
+      env,
+      u,
+      (r) => body(r, 65536),
+      sendCampaignEmail,
+      ctx,
+    );
   if (p.startsWith("/admin/")) {
     const response = await adminRoute(request, store, u, body, env);
     if (response) return response;
@@ -1042,6 +1053,7 @@ export default {
   async scheduled(event, env, ctx) {
     if (env.ACCOUNT_MAINTENANCE === "true") return;
     const store = new Store(env.DB);
+    ctx.waitUntil(deliverBulkMail(store, env, sendCampaignEmail));
     ctx.waitUntil(
       (async () => {
         await env.DB.batch([
