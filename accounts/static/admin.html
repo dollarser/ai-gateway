@@ -76,9 +76,9 @@
 </section>
 <section id="alerts-panel" hidden><h2>告警中心</h2><p>管理员通知接收地址：<a href="/admin#alerts">https://accounts.hilex.me/admin#alerts</a>。站内告警默认在此显示。重要问题每 15 分钟检查，待核对额度每小时检查；同一持续问题只通知一次。打开告警中心或手动刷新时查询未读数，不进行自动轮询。</p><div class="inline"><label>显示<select id="inbox-filter"><option value="all">全部通知</option><option value="unread">未读通知</option></select></label><button id="refresh-inbox" class="secondary">刷新</button><button id="read-inbox-page" disabled class="secondary">本页标为已读</button><button id="show-operational-alerts" class="secondary">查看运行告警</button></div><p id="inbox-summary"></p><p id="inbox-load-status" class="load-status" role="status"></p><div id="inbox-list"></div><div class="pagination"><button id="inbox-prev" disabled class="secondary">上一页</button><span id="inbox-page"></span><button id="inbox-next" disabled class="secondary">下一页</button></div><p>已读仅表示你看过通知，不会解除故障或影响其他管理员的未读状态。</p><details id="runtime-alerts"><summary>运行告警与投递测试</summary><p class="load-status" id="runtime-alerts-status" role="status"></p><p id="notification-status"></p><button type="button" id="test-notification" class="secondary">发送测试通知</button><pre id="notification-deliveries"></pre><button id="load-operations" class="secondary">刷新运行告警</button><div id="operational-alerts"></div></details></section>
 <section id="bulk-mail-panel" hidden>
-<h2>群发邮件</h2><p>收件人限已验证邮箱且账号启用的用户。每人单独发送，邮件服务器接收后仍可能被邮箱过滤。</p>
+<h2>群发邮件</h2><p>全部有邮箱的用户包含未验证和已停用的账号；也可只发给邮箱已验证的用户。每人单独发送，邮件服务器接收后仍可能被邮箱过滤。</p>
 <form id="bulk-mail-form">
-<label>收件范围 <select id="bulk-mail-audience"><option value="users">手动选择</option><option value="all">全部符合条件的用户</option></select></label>
+<label>收件范围 <select id="bulk-mail-audience"><option value="users">手动选择</option><option value="all">全部有邮箱的用户</option><option value="verified">全部已验证邮箱的用户</option></select></label>
 <p id="bulk-mail-selected" aria-live="polite"></p>
 <label>主题 <input name="subject" required maxlength="120"></label>
 <label>纯文本正文 <textarea name="body" rows="8" required maxlength="8000" placeholder="可以填写 HTTPS 下载链接"></textarea></label>

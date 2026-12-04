@@ -2,7 +2,7 @@ import { mailConfiguration } from "./smtp-core.mjs";
 import { Denied } from "./store.mjs";
 import { now } from "./crypto.mjs";
 
-const eligible = "enabled=1 AND email IS NOT NULL AND email_verified_at>0";
+const hasEmail = "email IS NOT NULL AND email<>''";
 const prefix = "/admin/bulk-mail";
 const json = (value, status = 200) =>
   Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
@@ -25,19 +25,21 @@ export async function bulkMailRoute(
     if (!Number.isSafeInteger(cursor) || cursor < 0 || query.length > 120)
       throw new Denied(422, "收件人筛选无效");
     const items = await store.all(
-      "SELECT id,display_name,email FROM users WHERE " +
-        eligible +
+      "SELECT id,display_name,email,enabled,coalesce(email_verified_at>0,0) verified FROM users WHERE " +
+        hasEmail +
         " AND id>? AND (instr(lower(email),lower(?))>0 OR instr(display_name,?)>0) ORDER BY id LIMIT 31",
       cursor,
       query,
       query,
     );
+    const counts = await store.first(
+      "SELECT count(*) total,count(CASE WHEN email_verified_at>0 THEN 1 END) verified_total FROM users WHERE " +
+        hasEmail,
+    );
     return json({
       items: items.slice(0, 30),
       next: items.length > 30 ? items[29].id : null,
-      total: (
-        await store.first("SELECT count(*) n FROM users WHERE " + eligible)
-      ).n,
+      ...counts,
     });
   }
   if (url.pathname !== prefix) throw new Denied(404, "邮件接口不存在");
@@ -64,9 +66,9 @@ export async function bulkMailRoute(
     typeof body !== "string" ||
     !body.trim() ||
     [...body].length > 8000 ||
-    !["all", "users"].includes(audience) ||
+    !["all", "verified", "users"].includes(audience) ||
     !Array.isArray(ids) ||
-    (audience === "all"
+    (audience !== "users"
       ? ids.length !== 0
       : !ids.length ||
         ids.length > 1000 ||
@@ -84,9 +86,10 @@ export async function bulkMailRoute(
   }
   if (!mailConfiguration(env)) throw new Denied(503, "邮件发送尚未配置");
   const where =
-    eligible +
-    (audience === "all" ? "" : " AND id IN (SELECT value FROM json_each(?))");
-  const args = audience === "all" ? [] : [JSON.stringify(ids)];
+    hasEmail +
+    (audience === "verified" ? " AND email_verified_at>0" : "") +
+    (audience === "users" ? " AND id IN (SELECT value FROM json_each(?))" : "");
+  const args = audience === "users" ? [JSON.stringify(ids)] : [];
   const created = now();
   const results = await store.db.batch([
     store.stmt(
@@ -101,7 +104,7 @@ export async function bulkMailRoute(
       ...args,
     ),
     store.stmt(
-      "INSERT INTO mail_campaign_recipients(campaign_id,user_id,email_verified_at) SELECT ?,id,email_verified_at FROM users WHERE " +
+      "INSERT INTO mail_campaign_recipients(campaign_id,user_id,email_verified_at,queued_email) SELECT ?,id,coalesce(email_verified_at,0),email FROM users WHERE " +
         where,
       id,
       ...args,
@@ -124,24 +127,25 @@ export async function deliverBulkMail(store, env, send) {
   if (!config) return;
   const ts = now();
   await store.run(
-    "UPDATE mail_campaign_recipients SET status='unknown' WHERE status='sending' AND claimed_at<?",
+    "UPDATE mail_campaign_recipients SET status='unknown',queued_email=NULL WHERE status='sending' AND claimed_at<?",
     ts - 120,
   );
   const claimed = await store.all(
     "UPDATE mail_campaign_recipients SET status='sending',claimed_at=? WHERE (campaign_id,user_id) IN (" +
       "SELECT campaign_id,user_id FROM mail_campaign_recipients WHERE status='pending' ORDER BY campaign_id,user_id LIMIT 5)" +
-      " AND status='pending' RETURNING campaign_id,user_id,email_verified_at",
+      " AND status='pending' RETURNING campaign_id,user_id",
     ts,
   );
   await Promise.all(
     claimed.map(async (row) => {
       const target = await store.first(
-        "SELECT u.email,c.subject,c.body FROM users u JOIN mail_campaigns c ON c.id=? " +
-          "WHERE u.id=? AND u.email_verified_at=? AND u." +
-          eligible,
+        "SELECT u.email,c.subject,c.body FROM mail_campaign_recipients r " +
+          "JOIN users u ON u.id=r.user_id JOIN mail_campaigns c ON c.id=r.campaign_id " +
+          "WHERE r.campaign_id=? AND r.user_id=? AND r.status='sending' AND " +
+          "((r.queued_email IS NOT NULL AND u.email=r.queued_email COLLATE BINARY) OR " +
+          "(r.queued_email IS NULL AND u.enabled=1 AND u.email IS NOT NULL AND u.email_verified_at=r.email_verified_at))",
         row.campaign_id,
         row.user_id,
-        row.email_verified_at,
       );
       let status = "skipped";
       if (target) {
@@ -159,7 +163,7 @@ export async function deliverBulkMail(store, env, send) {
         }
       }
       await store.run(
-        "UPDATE mail_campaign_recipients SET status=? WHERE campaign_id=? AND user_id=? AND status='sending'",
+        "UPDATE mail_campaign_recipients SET status=?,queued_email=NULL WHERE campaign_id=? AND user_id=? AND status='sending'",
         status,
         row.campaign_id,
         row.user_id,

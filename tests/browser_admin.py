@@ -124,10 +124,13 @@ def handle(route):
                         "id": 7,
                         "display_name": "Release tester",
                         "email": "tester@example.net",
+                        "verified": 0,
+                        "enabled": 1,
                     }
                 ],
                 "next": None,
                 "total": 1,
+                "verified_total": 1,
             }
         )
     if path == "/admin/bulk-mail":
@@ -756,7 +759,7 @@ with sync_playwright() as p:
     page.locator("#notice-admin-items").get_by_text("已撤回", exact=False).wait_for()
     page.locator('[data-tab="bulk-mail"]').click()
     page.locator("#bulk-mail-recipients input").wait_for()
-    for audience in ("users", "all"):
+    for audience in ("users", "all", "verified"):
         page.locator("#bulk-mail-audience").select_option(audience)
         if audience == "users":
             page.locator("#bulk-mail-recipients input").check()

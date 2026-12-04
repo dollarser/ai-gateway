@@ -9,6 +9,7 @@ window.bulkMail = (() => {
   let cursor = null;
   let query = "";
   let total = 0;
+  let verifiedTotal = 0;
   let requestId;
   let requestVersion = 0;
 
@@ -16,8 +17,10 @@ window.bulkMail = (() => {
     $("bulk-mail-manual").hidden = mode.value !== "users";
     $("bulk-mail-selected").textContent =
       mode.value === "all"
-        ? `全部符合条件的账号（当前 ${total} 人）`
-        : `已选 ${selected.size} 人`;
+        ? `全部有邮箱的账号（当前 ${total} 人）`
+        : mode.value === "verified"
+          ? `仅邮箱已验证的账号（当前 ${verifiedTotal} 人）`
+          : `已选 ${selected.size} 人`;
   }
   async function recipients(reset) {
     const version = ++requestVersion;
@@ -26,6 +29,7 @@ window.bulkMail = (() => {
     if (version !== requestVersion) return;
     if (reset) list.replaceChildren();
     total = data.total;
+    verifiedTotal = data.verified_total;
     cursor = data.next;
     for (const row of data.items) {
       const label = document.createElement("label");
@@ -43,7 +47,10 @@ window.bulkMail = (() => {
         } else selected.delete(row.id);
         updateSelection();
       });
-      label.append(box, ` ${row.display_name} · ${row.email}`);
+      label.append(
+        box,
+        ` ${row.display_name} · ${row.email} · ${row.verified ? "已验证" : "未验证"}${row.enabled ? "" : " · 已停用"}`,
+      );
       list.append(label);
     }
     if (reset && !data.items.length) list.textContent = "没有符合条件的账号。";
@@ -80,8 +87,13 @@ window.bulkMail = (() => {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     return run(async () => {
-      const ids = mode.value === "all" ? [] : [...selected.keys()];
-      const count = mode.value === "all" ? total : ids.length;
+      const ids = mode.value === "users" ? [...selected.keys()] : [];
+      const count =
+        mode.value === "all"
+          ? total
+          : mode.value === "verified"
+            ? verifiedTotal
+            : ids.length;
       if (!count) {
         $("bulk-mail-status").textContent = "请选择收件人。";
         return;

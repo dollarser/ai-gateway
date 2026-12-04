@@ -6409,7 +6409,7 @@ test("Email change routes reject API keys, wrong CSRF and unavailable current-pa
   assert.equal(badPassword.status, 403);
 });
 
-test("Bulk mail queues only verified enabled users, deduplicates and records outcomes", async () => {
+test("Bulk mail supports all addresses, verified addresses and manual recipients", async () => {
   const store = new Store(db);
   const selected = [];
   for (const [name, enabled, verified] of [
@@ -6417,11 +6417,12 @@ test("Bulk mail queues only verified enabled users, deduplicates and records out
     ["campaign-fail", 1, 123],
     ["campaign-unverified", 1, null],
     ["campaign-disabled", 0, 123],
+    ["campaign-no-address", 1, null],
   ]) {
     const row = await store.first(
       "INSERT INTO users(display_name,password,role,services,rpm,daily_requests,concurrency,created,email,enabled,email_verified_at) VALUES(?,'disabled','user','[]',0,0,1,unixepoch(),?,?,?) RETURNING id",
       name,
-      name + "@example.invalid",
+      name.endsWith("-no-address") ? null : name + "@example.invalid",
       enabled,
       verified,
     );
@@ -6459,13 +6460,15 @@ test("Bulk mail queues only verified enabled users, deduplicates and records out
   const actor = { id: 1, role: "admin" };
   assert.deepEqual(await (await invoke(actor)).json(), {
     id: data.id,
-    total: 2,
+    total: 4,
   });
   assert.equal((await invoke(actor)).status, 202);
   await Promise.all([...jobs, deliverBulkMail(store, registrationEnv, send)]);
   assert.deepEqual(deliveries.sort(), [
+    "campaign-disabled@example.invalid",
     "campaign-fail@example.invalid",
     "campaign-ok@example.invalid",
+    "campaign-unverified@example.invalid",
   ]);
   assert.deepEqual(
     (
@@ -6474,30 +6477,62 @@ test("Bulk mail queues only verified enabled users, deduplicates and records out
         data.id,
       )
     ).map((r) => r.status),
-    ["accepted", "failed"],
+    ["accepted", "accepted", "accepted", "failed"],
   );
 
-  const all = {
-    ...data,
-    id: crypto.randomUUID(),
-    audience: "all",
-    user_ids: [],
-  };
-  const queued = [];
-  const result = await bulkMailRoute(
-    request,
-    store,
-    registrationEnv,
-    actor,
-    async () => all,
-    async () => {},
-    { waitUntil: (p) => queued.push(p) },
+  assert.equal(
+    (
+      await store.first(
+        "SELECT count(*) n FROM mail_campaign_recipients WHERE campaign_id=? AND queued_email IS NOT NULL",
+        data.id,
+      )
+    ).n,
+    0,
   );
-  const count = (
-    await store.first(
-      "SELECT count(*) n FROM users WHERE enabled=1 AND email IS NOT NULL AND email_verified_at>0",
-    )
-  ).n;
-  assert.equal((await result.json()).total, count);
-  await Promise.all(queued);
+  for (const audience of ["all", "verified"]) {
+    const selection = {
+      ...data,
+      id: crypto.randomUUID(),
+      audience,
+      user_ids: [],
+    };
+    const queued = [];
+    const result = await bulkMailRoute(
+      request,
+      store,
+      registrationEnv,
+      actor,
+      async () => selection,
+      async () => {},
+      { waitUntil: (p) => queued.push(p) },
+    );
+    const count = (
+      await store.first(
+        "SELECT count(*) n FROM users WHERE email IS NOT NULL AND email<>''" +
+          (audience === "verified" ? " AND email_verified_at>0" : ""),
+      )
+    ).n;
+    assert.equal((await result.json()).total, count);
+    assert.equal(
+      (
+        await store.first(
+          "SELECT count(*) n FROM mail_campaign_recipients WHERE campaign_id=? AND user_id=?",
+          selection.id,
+          selected[2],
+        )
+      ).n,
+      audience === "verified" ? 0 : 1,
+    );
+    assert.equal(
+      (
+        await store.first(
+          "SELECT count(*) n FROM mail_campaign_recipients WHERE campaign_id=? AND user_id=?",
+          selection.id,
+          selected[4],
+        )
+      ).n,
+      0,
+    );
+    await Promise.all(queued);
+  }
 });
