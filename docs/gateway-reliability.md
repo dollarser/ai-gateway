@@ -4,7 +4,7 @@
 
 生产 Worker 模式下，云语音必须使用精确模型 ID，ASR 为 multipart 的 `model=gpt-transcribe` 和 file，TTS 为 JSON 的 `model=gpt-realtime-2.1-mini` 和 input。缺字段、错误模型或错误 Content-Type 返回 422，不会自动转发到停机的自建服务。
 
-旧自建接口可显式添加 `X-Inference-Provider: local` 保持既有参数格式。常见自建标识 funasr/paraformer、cosyvoice/cosyvoice3 也保留本地路由；其他自建标识需使用该请求头。显式本地 SQLite 开发模式沿用原行为，不需要 Worker。旧的 tts-1 / whisper-1 名称不自动映射到新的 OpenAI 模型，以免改变语义和计费。
+旧自建接口可显式添加 `X-Inference-Provider: local` 保持既有参数格式。常见自建标识 funasr/paraformer、cosyvoice/cosyvoice3 也保留本地路由；其他自建标识需使用该请求头。旧的 tts-1 / whisper-1 名称不自动映射到新的 OpenAI 模型，以免改变语义和计费。
 
 WebSocket `/ws/asr`、`/ws/tts` 仍属于自建服务。ASGI 支持时，在握手前返回结构化 HTTP 错误：认证 401、权限 403、云模型协议错误 422、上游不可达 503。错误 JSON 和握手头包含 request_id。已建立连接的故障通过关闭码报告。生产 Uvicorn 支持此拒绝扩展；旧 ASGI 服务不支持时只能退回关闭码行为。
 

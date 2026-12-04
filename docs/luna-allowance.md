@@ -62,7 +62,7 @@ OpenAI SDK 的 base URL 为 `https://api.hilex.me/v1`，模型 ID 从下表选�
 
 明确的上游拒绝响应释放预留；网络中断、无有效 usage 或 Worker 被终止的请求保留预留，避免断开连接绕过额度。Cloudflare 对断连后的后台任务有执行时间限制，因此仍可能出现待核对项。管理员应按 lease、response_id 和 OpenAI 用量核对后修正对应账本行，并写审计；不要把所有未结算项批量退款。定时清理过期请求不会自动释放这些额度。
 
-清理账号时，先删除其 `luna_usage` 再删除关联 `requests`，详见 [数据清理方法](production-data-cleanup.md)。本地 SQLite 兼容模式不提供 Luna 云额度，18901 免认证端口不能绕过云模型账号鉴权。
+清理账号时，先删除其 `luna_usage` 再删除关联 `requests`，详见 [数据清理方法](production-data-cleanup.md)。18901 免认证端口不能绕过云模型账号鉴权。
 
 ## 验证
 

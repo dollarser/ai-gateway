@@ -4,6 +4,13 @@
 
 模型推理独立位于 `../model-serving`。两者通过 HTTP/WebSocket 连接，不导入对方的 Python 包，也不共享账号数据库。
 
+## 安卓客户端
+
+Helix Agent 是使用本项目账号服务和模型 API 的安卓客户端。客户端源码和服务端接口契约分别维护，可从以下入口查看。
+
+- [Helix Agent 源码仓库](https://github.com/dollarser/helix-agent)
+- [账号与模型 API 接入文档](docs/client-handoff.md)
+
 ## 运维文档导航
 
 - [API 边缘直连与语音路径](docs/edge-api.md)
@@ -12,7 +19,6 @@
 
 - [管理员后台与用量管理](docs/admin-console.md)
 - [OpenAI 语音与日额度](docs/audio-allowances.md)
-- [客户端交接](docs/client-handoff.md)
 - [Git 内容与本地材料边界](docs/repository-hygiene.md)
 
 - [GPT-6 Luna：每账号每月 1000 万 tokens](docs/luna-allowance.md)
@@ -32,7 +38,7 @@
 - 账号数据库：D1 `hilex-accounts`
 - 模型 API：https://api.hilex.me（Worker 边缘鉴权与云模型直连；仅自建模型和特殊识别输入的解码回源）
 
-本机网关使用 Worker 账号模式，SQLite 仅用于离线兼容与迁移。自建模型后端是否就绪需单独验证，后端不可达时请求可能返回 502。GPT-6 Luna 由 Worker 认证和结算，OpenAI 出站可选择本机转发（当前默认）或 Worker 直连，不依赖本机模型进程；每账号默认每月 1000 万 tokens。
+本机网关通过 Worker 接入 D1 账号系统。自建模型后端是否就绪需单独验证，后端不可达时请求可能返回 502。GPT-6 Luna 由 Worker 认证和结算，OpenAI 出站可选择本机转发（当前默认）或 Worker 直连，不依赖本机模型进程；每账号默认每月 1000 万 tokens。
 
 ## 部署 API 网关
 
@@ -44,7 +50,7 @@ if [ ! -f .env ]; then cp .env.example .env; fi
 bash scripts/start.sh
 ```
 
-默认使用 Worker/D1；缺少配置不会自动退回旧 SQLite。setup 默认不创建本地账号或管理员。显式离线账号模式及迁移工具见 [本地开发](docs/local-development.md)。
+启动要求配置 Worker/D1。setup 只安装网关依赖和准备内部 Client ID。隔离开发方式见 [本地开发](docs/local-development.md)。
 
 Worker 在 API 域名前置，公网隧道只连接受边缘凭据保护的回环端口 18900；18901 保留本机推理入口。用户数据库、凭证和内部 Client ID 不进入 Git。
 
@@ -70,7 +76,7 @@ ACCOUNTS_WORKER_URL=https://accounts.hilex.me
 ACCOUNTS_WORKER_SECRET=<与 Worker 的 INTERNAL_SECRET 相同>
 ```
 
-启用后本地账号路由关闭，不再创建或使用 SQLite；用户在 Worker 的账号域名登录，模型客户端仍调用 API 网关域名。Worker 暂时不可用时鉴权失败关闭，不降级为本地账号。D1 的额度检查在原子 SQL 写入中完成，支持多个 API 网关实例。
+用户在 Worker 的账号域名登录，模型客户端调用 API 网关域名。Worker 暂时不可用时，依赖账号鉴权的请求会被拒绝。D1 的额度检查在原子 SQL 写入中完成，支持多个 API 网关实例。
 
 完整调用链与配置见 [架构说明](docs/architecture.md)。
 

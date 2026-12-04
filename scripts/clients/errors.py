@@ -3,7 +3,12 @@
 import json
 import httpx
 
+MAX_ERROR_BYTES = 16384
+
 MESSAGES = {
+    "request_body_too_large": "请求体过大，请压缩图片或缩小请求。",
+    "too_many_images": "图片过多，请减少本轮和历史图片。",
+    "input_estimate_too_large": "输入超过上下文预算，请精简历史或减少图片。",
     "provider_region_restricted": "OpenAI 拒绝当前地区访问，请联系管理员核查；不要自动重试。",
     "provider_auth_failed": "上游服务密钥异常，请联系管理员；无需重新登录。",
     "provider_credit_exhausted": "上游服务余额或账单限额不足，请联系管理员。",
@@ -36,10 +41,10 @@ def require_success(response):
     raw = bytearray()
     try:
         for part in response.iter_bytes():
+            if len(part) > MAX_ERROR_BYTES - len(raw):
+                raise ValueError("Error body exceeds the parsing limit")
             raw.extend(part)
-            if len(raw) > 16384:
-                break
-        data = json.loads(raw[:16384])
+        data = json.loads(raw)
         if not isinstance(data, dict):
             data = {}
     except (ValueError, RuntimeError, httpx.HTTPError):
@@ -48,9 +53,21 @@ def require_success(response):
         response.close()
     native = data.get("error")
     native = native if isinstance(native, dict) else {}
-    code = native.get("code", data.get("error_code", "request_failed"))
-    if not isinstance(code, str) or len(code) > 128:
-        code = "request_failed"
+    code = next(
+        (
+            candidate
+            for candidate in (
+                native.get("code"),
+                data.get("error_code"),
+                response.headers.get("X-Helix-Error-Code"),
+            )
+            if isinstance(candidate, str)
+            and 0 < len(candidate) <= 128
+            and candidate.isascii()
+            and all(c.isalnum() or c in "_.-" for c in candidate)
+        ),
+        "request_failed",
+    )
     message = MESSAGES.get(
         code,
         "登录凭证无效或已过期。"
@@ -64,12 +81,21 @@ def require_success(response):
         len(request_id) > 128 or not all(c.isalnum() or c in "_.:-" for c in request_id)
     ):
         request_id = None
-    retry = response.headers.get("Retry-After", "")
+    retry = response.headers.get("Retry-After", "").strip()
+    retry_after = (
+        int(retry) if retry.isascii() and retry.isdecimal() and len(retry) < 6 else None
+    )
+    explicit_retryable = data.get("retryable")
+    retryable = (
+        explicit_retryable
+        if isinstance(explicit_retryable, bool)
+        else retry_after is not None
+    )
     raise GatewayError(
         code,
         message,
         response.status_code,
         request_id,
-        data.get("retryable") is True or bool(retry),
-        int(retry) if retry.isdigit() and len(retry) < 6 else None,
+        retryable,
+        retry_after,
     )

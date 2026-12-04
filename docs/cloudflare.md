@@ -4,9 +4,9 @@
 
 ## 本次部署状态
 
-账号 Worker、自定义域名和 D1 已部署，生产账号使用 D1。本机 SQLite 只保留为离线迁移快照。迁移和数据清理的具体用户明细、批次和数量仅保存在私有执行材料中；公共文档只记录 [清理方法](production-data-cleanup.md)。
+账号 Worker、自定义域名和 D1 已部署，生产账号使用 D1。迁移和数据清理的具体用户明细、批次和数量仅保存在私有执行材料中；公共文档只记录 [清理方法](production-data-cleanup.md)。
 
-网关默认要求 Worker 配置，未配置时拒绝启动。只有显式本地开发模式才打开 SQLite，详见 [本地开发](local-development.md)。
+网关要求 Worker 配置，未配置时拒绝启动。隔离开发方式详见 [本地开发](local-development.md)。
 
 本机网关通过私有环境变量连接 Worker，Worker 的 `INTERNAL_SECRET` 与网关 `ACCOUNTS_WORKER_SECRET` 一致。生产密钥只在 Worker Secrets、本机 `.env` 和私有运行目录中，不在 Git 内。不要用开发 `.dev.vars` 替换生产密钥。
 
@@ -73,7 +73,7 @@ ACCOUNTS_WORKER_URL=https://accounts.hilex.me
 ACCOUNTS_WORKER_SECRET=<与 Worker INTERNAL_SECRET 相同的生产密钥>
 ```
 
-重启网关后本地账号路由关闭，不再打开 SQLite。模型访问仍经 API 隧道；账号 Worker 不代理模型流量，HTTP/SSE/WebSocket 协议处理仍由 Python 网关负责。账号服务不可达时鉴权失败关闭，不降级到本地账号。
+公网 API 由 Worker 执行鉴权、额度检查和计费。OpenAI 默认通过本机中继出站，自建模型经隧道回源。公网和回源的职责见 [API 边缘路由](edge-api.md)。
 
 ## 验证与本地测试
 

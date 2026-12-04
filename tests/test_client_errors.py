@@ -39,3 +39,43 @@ class ClientErrorsTests(unittest.TestCase):
             )
         self.assertTrue(caught.exception.retryable)
         self.assertEqual(caught.exception.retry_after, 12)
+
+    def test_native_413_and_gateway_header_fallback(self):
+        for code in (
+            "request_body_too_large",
+            "too_many_images",
+            "input_estimate_too_large",
+        ):
+            for native_code in (code, None):
+                with self.subTest(code=code, native_code=native_code):
+                    response = httpx.Response(
+                        413,
+                        json={
+                            "error": {"code": native_code, "message": "Invalid request"}
+                        },
+                        headers={"X-Helix-Error-Code": code},
+                    )
+                    with self.assertRaises(GatewayError) as caught:
+                        require_success(response)
+                    self.assertEqual(caught.exception.code, code)
+                    self.assertFalse(caught.exception.retryable)
+
+    def test_retry_header_cannot_override_explicit_false_or_supply_an_invalid_delay(
+        self,
+    ):
+        for value, delay in (("12", 12), ("invalid", None), ("²", None)):
+            response = httpx.Response(
+                429,
+                json={"retryable": False},
+                headers={"Retry-After": value.encode("utf-8")},
+            )
+            with self.assertRaises(GatewayError) as caught:
+                require_success(response)
+            self.assertFalse(caught.exception.retryable)
+            self.assertEqual(caught.exception.retry_after, delay)
+
+    def test_oversized_error_does_not_expose_body(self):
+        response = httpx.Response(502, json={"error": {"message": "PRIVATE" * 3000}})
+        with self.assertRaises(GatewayError) as caught:
+            require_success(response)
+        self.assertNotIn("PRIVATE", str(caught.exception))

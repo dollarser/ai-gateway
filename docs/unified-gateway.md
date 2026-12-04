@@ -52,6 +52,6 @@ bash scripts/start.sh
 .venv-accounts/bin/python -m scripts.smoke.check_deployment
 ```
 
-启动默认要求 Worker 配置，缺少配置时报错。只有显式本地开发模式才使用 SQLite，见 [本地开发](local-development.md)。
+启动要求 Worker 配置，缺少配置时报错。隔离开发方式见 [本地开发](local-development.md)。
 
 当前进程与日志定位见 [隧道运维](tunnels.md)，云端发布见 [Worker/D1](cloudflare.md)。账号或网关健康为 200 不代表模型后端已经加载；模型验证需显式运行带凭证的检查。
