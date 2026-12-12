@@ -86,6 +86,7 @@ proof 仅保存在内存，过期、取消、改邮箱、切换用途、离页�
 
 | 模型 ID | 用途 | API 域名下的接口 |
 |---|---|---|
+| `Qwen3.8-27B` | 本地文本、流式和客户端工具 | `POST /v1/chat/completions`、`POST /v1/responses` |
 | `gpt-6-luna` | 文本、图片输入与自定义工具 | `POST /v1/chat/completions`、`POST /v1/responses` |
 | `gpt-transcribe` | 音频识别 | `POST /v1/audio/transcriptions` |
 | `gpt-realtime-2.1-mini` | 文字合成语音 | `POST /v1/audio/speech` |
@@ -113,6 +114,10 @@ proof 仅保存在内存，过期、取消、改邮箱、切换用途、离页�
 保存 `X-Request-ID` 以便排障。Responses 通过 `reasoning.effort` 传递所选推理强度。完整支持范围和工具回传格式见 [Luna 协议](luna-allowance.md)。
 
 Luna 已开放标准 Chat image_url 和 Responses input_image，模型发现声明 text、image 输入；图片来源、大小及预留额度详见 [Luna 图片输入](luna-allowance.md#图片输入)。云聊天和 Responses 每请求最多 8 张图（含历史），完整 JSON 上限为 12 MiB。输入预估与输出预留合计最多 1,050,000 tokens，启用搜索时还需在同一上限内预留搜索上下文。
+
+### 本机 Qwen 的 Responses
+
+获授权且 Qwen 在线时，客户端可按目录的 `endpoints` 使用 Chat Completions 或 Responses。Responses 使用前台 JSON 或 SSE，客户端提交完整 `input`，并在工具往返时继续使用 Responses 格式。网关禁用 SGLang 的响应存储，后台任务和跨请求响应 ID 引用不开放。
 
 ### 安卓接入 Luna 网页搜索
 

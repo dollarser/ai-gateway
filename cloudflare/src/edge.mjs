@@ -875,11 +875,13 @@ export async function edgeAPI(request, env, ctx) {
           authorizedLease,
         );
       } else {
-        if (path === "/v1/responses")
-          throw new Denied(422, "Responses 当前仅支持已接入的 GPT-6 系列模型");
         await requirePublicModel(store, payload.model, path, lease);
         trace.provider = "local";
-        if (["/v1/chat/completions", "/v1/completions"].includes(path))
+        if (
+          ["/v1/chat/completions", "/v1/completions", "/v1/responses"].includes(
+            path,
+          )
+        )
           trace.estimated_input_tokens = Math.ceil(bytes.length / 2);
         response = await forward(request, env, lease, id, bytes);
       }

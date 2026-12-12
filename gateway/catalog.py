@@ -57,11 +57,15 @@ def build_catalog(payloads, selected=None):
                 {
                     **item,
                     "object": "model",
+                    "endpoints": [],
                     "architecture": {
                         "input_modalities": [],
                         "output_modalities": [],
                     },
                 },
+            )
+            entry["endpoints"].extend(
+                path for path in deployment.paths if path not in entry["endpoints"]
             )
             # Shared IDs may represent deployments exposing multiple task routes.
             for field, values in [

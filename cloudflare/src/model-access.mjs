@@ -24,7 +24,7 @@ const definitions = [
     name: "Qwen3.8-27B",
     service: "qwen",
     provider: "local",
-    endpoints: ["/v1/chat/completions", "/v1/completions"],
+    endpoints: ["/v1/chat/completions", "/v1/completions", "/v1/responses"],
   },
   ...Object.keys(EMBEDDING_MODELS).map((id) => ({
     id,

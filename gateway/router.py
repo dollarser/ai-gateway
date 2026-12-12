@@ -84,8 +84,13 @@ async def inference(path: str, request: Request):
             trace[field] = value
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]
-    llm = service == "qwen" and path in {"/v1/chat/completions", "/v1/completions"}
-    cap = 21 * 1024 * 1024 if service == "asr" else 4 * 1024 * 1024
+    responses = path == "/v1/responses"
+    llm = service == "qwen" and path in {
+        "/v1/chat/completions",
+        "/v1/completions",
+        "/v1/responses",
+    }
+    cap = (21 if service == "asr" else 12 if responses else 4) * 1024 * 1024
     started = time.monotonic()
     upstream = None
     size, status = 0, 499
@@ -245,12 +250,10 @@ async def inference(path: str, request: Request):
                 raise Denied(400, "无效的 JSON 请求")
             if not isinstance(candidate, dict):
                 raise Denied(400, "JSON 请求必须为对象")
-            if not edge and (
-                path == "/v1/responses"
-                or (
-                    isinstance(candidate.get("model"), str)
-                    and candidate["model"] in openai_proxy.CLOUD_TEXT_MODELS
-                )
+            if (
+                not edge
+                and isinstance(candidate.get("model"), str)
+                and candidate["model"] in openai_proxy.CLOUD_TEXT_MODELS
             ):
                 trace.update(
                     model=candidate.get("model"),
@@ -369,10 +372,22 @@ async def inference(path: str, request: Request):
                 raise Denied(400, "无效的 JSON 请求")
             if not isinstance(payload, dict):
                 raise Denied(400, "JSON 请求必须为对象")
-            try:
-                payload = llm_protocol.rewrite_payload(payload)
-            except llm_protocol.UnsupportedReasoningEffort:
-                raise Denied(400, "不支持该 reasoning_effort")
+            if responses:
+                if (
+                    payload.get("background")
+                    or payload.get("store") is True
+                    or payload.get("previous_response_id") is not None
+                    or payload.get("conversation") is not None
+                ):
+                    raise Denied(
+                        422, "本地模型 Responses 支持前台请求，请随请求提交完整上下文"
+                    )
+                payload["store"] = False
+            else:
+                try:
+                    payload = llm_protocol.rewrite_payload(payload)
+                except llm_protocol.UnsupportedReasoningEffort:
+                    raise Denied(400, "不支持该 reasoning_effort")
             window = request.app.state.llm_model_max_len
             if not window:
                 try:
@@ -384,7 +399,12 @@ async def inference(path: str, request: Request):
                     request.app.state.llm_model_max_len = window
                 except (httpx.HTTPError, ValueError):
                     pass
-            for field in ["max_completion_tokens", "max_tokens"]:
+            token_fields = (
+                ("max_output_tokens",)
+                if responses
+                else ("max_completion_tokens", "max_tokens")
+            )
+            for field in token_fields:
                 if (
                     window
                     and isinstance(payload.get(field), int)
@@ -399,15 +419,13 @@ async def inference(path: str, request: Request):
             if remaining is not None:
                 if remaining <= 0:
                     raise Denied(429, "API Key 每日 token 额度已用尽")
-                field = (
-                    "max_completion_tokens"
-                    if "max_completion_tokens" in payload
-                    else "max_tokens"
+                field = next(
+                    (name for name in token_fields if name in payload), token_fields[-1]
                 )
                 value = payload.get(field, remaining)
                 if isinstance(value, int):
                     payload[field] = min(value, remaining)
-            if payload.get("stream"):
+            if payload.get("stream") and not responses:
                 options = payload.get("stream_options")
                 payload["stream_options"] = {
                     **(options if isinstance(options, dict) else {}),
@@ -436,7 +454,7 @@ async def inference(path: str, request: Request):
 
         trace["failure_stage"] = "upstream_connect"
         upstream = await send(body)
-        if llm and upstream.status_code == 400:
+        if llm and not responses and upstream.status_code == 400:
             error = await upstream.aread()
             retry = llm_protocol.plan_context_retry(error, payload)
             if retry:

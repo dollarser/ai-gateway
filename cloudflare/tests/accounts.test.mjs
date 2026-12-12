@@ -67,6 +67,24 @@ async function provider(request) {
       return new Response(testWav(1000), {
         headers: { "Content-Type": "audio/wav" },
       });
+    if (new URL(request.url).pathname === "/v1/responses") {
+      const payload = await request.json();
+      assert.equal(payload.model, "Qwen3.8-27B");
+      const response = {
+        id: "resp-qwen",
+        status: "completed",
+        output: [],
+        usage: { input_tokens: 13, output_tokens: 4 },
+      };
+      if (payload.stream)
+        return new Response(
+          "data: " +
+            JSON.stringify({ type: "response.completed", response }) +
+            "\n\n",
+          { headers: { "Content-Type": "text/event-stream" } },
+        );
+      return Response.json(response);
+    }
     return Response.json({ text: "local" });
   }
   assert.equal(new URL(request.url).hostname, "api.openai.com");
@@ -6556,4 +6574,47 @@ test("Bulk mail supports all addresses, verified addresses and manual recipients
     );
     await Promise.all(queued);
   }
+});
+
+test("Qwen Responses enforces model grants and routes JSON and SSE to the origin", async () => {
+  const { uid, key } = await lunaUser("local-qwen-responses");
+  const payload = { model: "Qwen3.8-27B", input: "test" };
+  const store = new Store(db);
+  await store.run(
+    "UPDATE users SET allowed_model_ids=? WHERE id=?",
+    JSON.stringify(["gpt-6-luna"]),
+    uid,
+  );
+  const before = { originCalls, providerCalls };
+  const blocked = await apiCall("/v1/responses", key, payload);
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.body.error.code, "model_not_allowed");
+  assert.deepEqual({ originCalls, providerCalls }, before);
+  await store.run(
+    "UPDATE users SET allowed_model_ids=? WHERE id=?",
+    JSON.stringify([payload.model]),
+    uid,
+  );
+  const json = await apiCall("/v1/responses", key, payload);
+  assert.equal(json.status, 200);
+  assert.equal(json.body.id, "resp-qwen");
+  const stream = await mf.dispatchFetch("https://api.hilex.me/v1/responses", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + key,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ ...payload, stream: true }),
+  });
+  assert.equal(stream.status, 200);
+  assert.match(await stream.text(), /response.completed/);
+  assert.equal(originCalls, before.originCalls + 2);
+  assert.equal(providerCalls, before.providerCalls);
+  assert.deepEqual(
+    await store.all(
+      "SELECT prompt_tokens,completion_tokens FROM requests WHERE user_id=? AND status=200",
+      uid,
+    ),
+    Array(2).fill({ prompt_tokens: 13, completion_tokens: 4 }),
+  );
 });

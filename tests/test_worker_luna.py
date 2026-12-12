@@ -133,6 +133,52 @@ class LunaGatewayTests(GatewayHTTPFixture, unittest.TestCase):
 
         self.assertEqual(asyncio.run(local()).status_code, 403)
 
+    def test_local_qwen_responses_keeps_native_shape_and_disallows_shared_state(self):
+        seen = []
+
+        async def backend(request):
+            if request.url.path == "/v1/models":
+                return httpx.Response(200, json={"data": []})
+            self.assertEqual(str(request.url), "http://127.0.0.1:30007/v1/responses")
+            self.assertNotIn("authorization", request.headers)
+            payload = json.loads(request.content)
+            seen.append(payload)
+            assert not payload["store"]
+            assert "messages" not in payload and "stream_options" not in payload
+            return httpx.Response(
+                200,
+                text='data: {"type":"response.completed","response":{"id":"resp-qwen","usage":{"input_tokens":13,"output_tokens":4}}}\n\n',
+                headers={"Content-Type": "text/event-stream"},
+            )
+
+        self.configure(backend)
+        payload = {
+            "model": "Qwen3.8-27B",
+            "input": "hello",
+            "stream": True,
+            "max_output_tokens": 32,
+        }
+        headers = {"Authorization": "Bearer " + self.key(["qwen"])["key"]}
+        url = "https://api.hilex.me/v1/responses"
+        for forbidden in (
+            {"background": True},
+            {"store": True},
+            {"previous_response_id": "resp-other"},
+        ):
+            self.assertEqual(
+                self.client.post(
+                    url, headers=headers, json={**payload, **forbidden}
+                ).status_code,
+                422,
+            )
+        self.assertEqual(seen, [])
+        response = self.client.post(url, headers=headers, json=payload)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("response.completed", response.text)
+        self.assertEqual(seen, [{**payload, "store": False}])
+        row = list(self.requests.values())[-1]
+        self.assertEqual((row["prompt_tokens"], row["completion_tokens"]), (13, 4))
+
     def test_responses_sse_usage_is_recorded_exactly(self):
         tracker = UsageTracker(streaming=True)
         value = json.dumps(
