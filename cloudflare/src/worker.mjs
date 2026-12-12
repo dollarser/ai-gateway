@@ -182,13 +182,19 @@ async function internal(request, env, store, path, ctx) {
     !equal(bearer(request), env.INTERNAL_SECRET)
   )
     fail(401, "内部服务认证失败");
-  if (path === "/internal/openai/responses") {
+  if (
+    [
+      "/internal/openai/chat-completions",
+      "/internal/openai/responses",
+    ].includes(path)
+  ) {
+    const responses = path.endsWith("/responses");
     const payload = await body(request, CLOUD_TEXT_BODY_LIMIT);
     const authorizedLease = CLOUD_TEXT_MODELS.has(payload?.model)
       ? await requirePublicModel(
           store,
           payload.model,
-          "/v1/responses",
+          responses ? "/v1/responses" : "/v1/chat/completions",
           request.headers.get("X-Gateway-Lease"),
         )
       : null;
@@ -198,6 +204,7 @@ async function internal(request, env, store, path, ctx) {
       store,
       ctx,
       payload,
+      responses,
       openaiRoute(
         env,
         request.headers.get("X-Gateway-Lease"),

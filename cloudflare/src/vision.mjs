@@ -2,21 +2,28 @@ import { CLOUD_TEXT_MAX_IMAGES } from "./cloud-text-models.mjs";
 import { Denied } from "./store.mjs";
 
 // The provider alone fetches remote images. Never fetch user URLs in the gateway.
-export function visionInput() {
+export function visionInput(responses) {
   let count = 0;
   const parts = new WeakSet();
   return {
     check(v, role) {
       if (!["image_url", "input_image"].includes(v.type)) return false;
-      const url = v.image_url;
+      const image = responses ? v : v.image_url;
+      const url = responses ? v.image_url : image?.url;
+      const keys = responses
+        ? ["type", "image_url", "detail"]
+        : ["type", "image_url"];
       if (
-        v.type !== "input_image" ||
+        v.type !== (responses ? "input_image" : "image_url") ||
         role !== "user" ||
-        Object.keys(v).some(
-          (k) => !["type", "image_url", "detail"].includes(k),
-        ) ||
+        Object.keys(v).some((k) => !keys.includes(k)) ||
+        !image ||
+        typeof image !== "object" ||
+        Array.isArray(image) ||
+        (!responses &&
+          Object.keys(image).some((k) => !["url", "detail"].includes(k))) ||
         typeof url !== "string" ||
-        !["auto", "low", "high", "original"].includes(v.detail ?? "auto")
+        !["auto", "low", "high", "original"].includes(image.detail ?? "auto")
       )
         throw new Denied(
           422,

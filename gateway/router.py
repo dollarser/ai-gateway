@@ -85,9 +85,7 @@ async def inference(path: str, request: Request):
     if request.headers.get("content-type"):
         headers["Content-Type"] = request.headers["content-type"]
     llm = service == "qwen" and path in {"/v1/chat/completions", "/v1/completions"}
-    cap = (
-        (21 if service == "asr" else 12 if path == "/v1/responses" else 4) * 1024 * 1024
-    )
+    cap = 21 * 1024 * 1024 if service == "asr" else 4 * 1024 * 1024
     started = time.monotonic()
     upstream = None
     size, status = 0, 499

@@ -5,43 +5,81 @@ import { preparePayload } from "../src/luna.mjs";
 import { compressedDuration } from "../src/audio-duration.mjs";
 const tool = {
   type: "function",
-  name: "lookup",
-  parameters: {
-    type: "object",
-    properties: { city: { type: "string" } },
-    required: ["city"],
+  function: {
+    name: "lookup",
+    parameters: {
+      type: "object",
+      properties: { city: { type: "string" } },
+      required: ["city"],
+    },
   },
 };
-test("Responses accepts native function tools and retains reasoning for Sol and Luna", () => {
-  for (const model of ["gpt-6.2-sol", "gpt-6-luna"]) {
-    const payload = {
-      model,
-      input: "Look up Tokyo",
-      tools: [tool],
-      reasoning: { effort: "medium" },
-      tool_choice: { type: "function", name: "lookup" },
-    };
-    const r = preparePayload(payload);
-    assert.deepEqual(r.payload.reasoning, payload.reasoning);
-    assert.deepEqual(r.payload.tool_choice, payload.tool_choice);
-    assert.equal(r.payload.tools[0].name, "lookup");
-    assert.throws(
-      () =>
-        preparePayload({
-          ...payload,
-          tools: [{ type: "function", function: tool }],
-        }),
-      /name/,
+const chat = {
+  model: "gpt-6-luna",
+  messages: [{ role: "user", content: "Look up Tokyo" }],
+  tools: [tool],
+};
+test("Plain Chat preserves reasoning and cloud tool requests require Responses", () => {
+  const { tools, ...plain } = chat;
+  for (const model of ["gpt-6-luna", "gpt-6.2-sol"]) {
+    const base = { ...plain, model, reasoning_effort: "medium" };
+    assert.equal(
+      preparePayload(base, false).payload.reasoning_effort,
+      "medium",
     );
-    assert.throws(
-      () =>
-        preparePayload({
-          ...payload,
-          tool_choice: { type: "function", name: "missing" },
-        }),
-      /tool_choice/,
-    );
+    for (const fields of [
+      { tools },
+      { tool_choice: "required" },
+      { messages: [{ role: "assistant", tool_calls: [{ type: "function" }] }] },
+      { messages: [{ role: "tool", tool_call_id: "call_1", content: "ok" }] },
+    ]) {
+      assert.throws(() => preparePayload({ ...base, ...fields }, false), {
+        status: 422,
+        code: "responses_required",
+      });
+    }
   }
+});
+test("Responses function descriptors retain reasoning and normalize tool choice", () => {
+  const r = preparePayload(
+    {
+      model: "gpt-6-luna",
+      input: "Lookup",
+      tools: [tool],
+      tool_choice: { type: "function", function: { name: "lookup" } },
+      reasoning: { effort: "low" },
+    },
+    true,
+  );
+  assert.equal(r.payload.reasoning.effort, "low");
+  assert.equal(r.payload.tools[0].name, "lookup");
+  assert.equal(r.payload.tools[0].function, undefined);
+  assert.equal(r.payload.tool_choice.name, "lookup");
+  assert.throws(
+    () =>
+      preparePayload(
+        {
+          model: chat.model,
+          input: "hi",
+          tools: [tool],
+          tool_choice: { type: "function", name: "missing" },
+        },
+        true,
+      ),
+    /tool_choice/,
+  );
+  assert.throws(
+    () =>
+      preparePayload(
+        {
+          model: chat.model,
+          input: "hi",
+          tools: [{ type: "function", function: { name: "bad name" } }],
+        },
+        true,
+      ),
+    /name/,
+  );
 });
 const fixtures = JSON.parse(
   await readFile(new URL("./audio-fixtures.json", import.meta.url)),

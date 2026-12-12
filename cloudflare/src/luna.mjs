@@ -86,24 +86,46 @@ export function lunaCatalogForUser(r, env) {
 }
 
 // Allow bounded inputs and the explicitly metered Luna web search tool.
-export function preparePayload(payload) {
-  const allowed = [
-    "model",
-    "input",
-    "instructions",
-    "max_output_tokens",
-    "max_tool_calls",
-    "include",
-    "stream",
-    "reasoning",
-    "text",
-    "tools",
-    "tool_choice",
-    "parallel_tool_calls",
-    "temperature",
-    "top_p",
-    "metadata",
-  ];
+export function preparePayload(payload, responses) {
+  const allowed = responses
+    ? [
+        "model",
+        "input",
+        "instructions",
+        "max_output_tokens",
+        "max_tool_calls",
+        "include",
+        "stream",
+        "reasoning",
+        "text",
+        "tools",
+        "tool_choice",
+        "parallel_tool_calls",
+        "temperature",
+        "top_p",
+        "metadata",
+      ]
+    : [
+        "model",
+        "messages",
+        "max_completion_tokens",
+        "max_tokens",
+        "stream",
+        "stream_options",
+        "reasoning_effort",
+        "response_format",
+        "tools",
+        "tool_choice",
+        "parallel_tool_calls",
+        "temperature",
+        "top_p",
+        "stop",
+        "seed",
+        "frequency_penalty",
+        "presence_penalty",
+        "metadata",
+        "user",
+      ];
   if (
     !payload ||
     typeof payload !== "object" ||
@@ -113,16 +135,41 @@ export function preparePayload(payload) {
     throw new Denied(422, "Luna 包含未开放的字段");
   const model = CLOUD_TEXT_MODELS.get(payload.model);
   if (!model) throw new Denied(400, "此 OpenAI 对话模型未接入");
-  if (!model.reasoningNone && payload.reasoning?.effort === "none")
+  if (
+    !responses &&
+    (payload.tools?.length ||
+      (payload.tool_choice != null && payload.tool_choice !== "none") ||
+      (Array.isArray(payload.messages) &&
+        payload.messages.some(
+          (m) =>
+            m?.tool_calls?.length ||
+            m?.function_call ||
+            ["tool", "function"].includes(m?.role),
+        )))
+  ) {
+    throw new Denied(
+      422,
+      "OpenAI 云文本工具调用请使用 /v1/responses",
+      "responses_required",
+    );
+  }
+  if (
+    !model.reasoningNone &&
+    (responses ? payload.reasoning?.effort : payload.reasoning_effort) ===
+      "none"
+  )
     throw new Denied(
       422,
       "此模型需要启用推理，请选择 low 或更高的 reasoning effort",
     );
   if (payload.stream !== undefined && typeof payload.stream !== "boolean")
     throw new Denied(422, "stream 必须为布尔值");
-  if (!(typeof payload.input === "string" || Array.isArray(payload.input)))
-    throw new Denied(422, "需要 input");
-  const vision = visionInput();
+  if (responses) {
+    if (!(typeof payload.input === "string" || Array.isArray(payload.input)))
+      throw new Denied(422, "需要 input");
+  } else if (!Array.isArray(payload.messages) || !payload.messages.length)
+    throw new Denied(422, "需要 messages");
+  const vision = visionInput(responses);
   function check(v, depth = 0, role) {
     if (depth > 32) throw new Denied(422, "输入嵌套过深");
     if (!v || typeof v !== "object") return;
@@ -135,6 +182,7 @@ export function preparePayload(payload) {
     if (
       v.type &&
       ![
+        "text",
         "input_text",
         "output_text",
         "message",
@@ -145,7 +193,7 @@ export function preparePayload(payload) {
     )
       throw new Denied(422, "Luna 仅开放文本、图片和自定义函数");
     for (const [k, x] of Object.entries(v)) {
-      if (k === "id")
+      if (responses && k === "id")
         throw new Denied(
           422,
           "Responses 输入必须包含完整文本，不能引用已存储条目",
@@ -165,8 +213,8 @@ export function preparePayload(payload) {
     }
   }
   // Check input/tool descriptors only; JSON schemas may legitimately contain type.
-  check(payload.input);
-  const supportedSearch = payload.model === LUNA_MODEL;
+  check(responses ? payload.input : payload.messages);
+  const supportedSearch = responses && payload.model === LUNA_MODEL;
   if (
     payload.tools !== undefined &&
     (!Array.isArray(payload.tools) ||
@@ -198,16 +246,24 @@ export function preparePayload(payload) {
       payload.include[0] !== "web_search_call.action.sources")
   )
     throw new Denied(422, "include 仅支持 web_search_call.action.sources");
-  const max = payload.max_output_tokens ?? 4096;
+  if (
+    payload.max_tokens !== undefined &&
+    payload.max_completion_tokens !== undefined
+  )
+    throw new Denied(422, "输出 token 上限不能重复设置");
+  const field = responses ? "max_output_tokens" : "max_completion_tokens";
+  const max = payload[field] ?? payload.max_tokens ?? 4096;
   if (!Number.isSafeInteger(max) || max < 1 || max > 16384)
     throw new Denied(422, "输出 token 上限应为 1–16384");
   const result = {
     ...payload,
-    max_output_tokens: max,
+    [field]: max,
     service_tier: "default",
     store: false,
     ...(webSearch && { max_tool_calls: 1 }),
   };
+  delete result.max_tokens;
+  const compatibility = [];
   if (payload.tools) {
     result.tools = payload.tools.map((t) => {
       if (t.type === "web_search") {
@@ -227,7 +283,7 @@ export function preparePayload(payload) {
           search_context_size: t.search_context_size ?? "low",
         };
       }
-      const f = t;
+      const f = t.function ?? t;
       if (typeof f.name !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(f.name))
         throw new Denied(
           422,
@@ -246,7 +302,11 @@ export function preparePayload(payload) {
         ...(f.parameters !== undefined ? { parameters: f.parameters } : {}),
         strict: f.strict ?? false,
       };
-      return { type: "function", ...definition };
+      if ((responses && t.function) || (!responses && !t.function))
+        compatibility.push("tools-schema-normalized");
+      return responses
+        ? { type: "function", ...definition }
+        : { type: "function", function: definition };
     });
   }
   if (
@@ -254,14 +314,25 @@ export function preparePayload(payload) {
     typeof result.tool_choice === "object" &&
     result.tool_choice.type === "function"
   ) {
-    const name = result.tool_choice.name;
-    if (!result.tools?.some((t) => t.name === name))
+    const name = result.tool_choice.name ?? result.tool_choice.function?.name;
+    if (!result.tools?.some((t) => (t.function ?? t).name === name))
       throw new Denied(422, "tool_choice 必须引用当前 tools 中的函数");
+    result.tool_choice = responses
+      ? { type: "function", name }
+      : { type: "function", function: { name } };
   }
+  if (!responses && result.stream)
+    result.stream_options = { include_usage: true };
+  // A conservative upper bound for text tokenization, framing and function schemas.
   const suppliedInputBound =
     vision.inputBytes(result) +
     4096 +
-    (Array.isArray(payload.input) ? payload.input.length : 1) * 64;
+    (responses
+      ? Array.isArray(payload.input)
+        ? payload.input.length
+        : 1
+      : payload.messages.length) *
+      64;
   const inputLimit =
     CLOUD_TEXT_CONTEXT_WINDOW - max - (webSearch ? webSearchContextTokens : 0);
   if (suppliedInputBound > inputLimit)
@@ -279,6 +350,7 @@ export function preparePayload(payload) {
     max,
     reservation: inputBound + max,
     webSearch,
+    compatibility: [...new Set(compatibility)].join(","),
   };
 }
 // Cached inputs count toward the token allowance like other input tokens.
@@ -312,16 +384,17 @@ export async function proxyLuna(
   store,
   ctx,
   payload,
+  responses,
   transport = fetch,
   authorizedLease = null,
 ) {
   if (!env.OPENAI_API_KEY) throw new Denied(503, "尚未配置 OpenAI 服务密钥");
   const lease = request.headers.get("X-Gateway-Lease");
   const r = authorizedLease ?? (await activeLease(store, lease));
-  const expectedPath = "/v1/responses";
+  const expectedPath = responses ? "/v1/responses" : "/v1/chat/completions";
   if (!authorizedLease && r.path !== expectedPath)
     throw new Denied(403, "请求凭证路径不匹配");
-  const p = preparePayload(payload);
+  const p = preparePayload(payload, responses);
   const today = day();
   const reserveCost =
     lunaCost(
@@ -423,6 +496,7 @@ export async function proxyLuna(
         writes: 0,
         ...(p.webSearch && { searchCalls: 0 }),
       });
+    failure.compatibility = p.compatibility;
     throw failure;
   }
   if (!p.payload.stream) {
@@ -436,6 +510,9 @@ export async function proxyLuna(
     return Response.json(value, {
       headers: {
         "Cache-Control": "no-store",
+        ...(p.compatibility
+          ? { "X-Inference-Compatibility": p.compatibility }
+          : {}),
       },
     });
   }
@@ -451,7 +528,10 @@ export async function proxyLuna(
   function accept(line) {
     if (!line.startsWith("data:")) return;
     const raw = line.slice(5).trim();
-    if (raw === "[DONE]") return;
+    if (raw === "[DONE]") {
+      if (!responses) terminal = true;
+      return;
+    }
     let event;
     try {
       event = JSON.parse(raw);
@@ -465,11 +545,13 @@ export async function proxyLuna(
       ["error", "response.failed", "response.incomplete"].includes(event.type)
     )
       providerFailed = true;
-    const value = event.response;
+    const value = responses ? event.response : event;
     if (value?.id) id = value.id;
     const parsed = responseCost(value);
-    if (parsed && event.type === "response.completed") cost = parsed;
+    if (parsed && (!responses || event.type === "response.completed"))
+      cost = parsed;
     if (
+      responses &&
       event.type === "response.completed" &&
       (!value.status || value.status === "completed")
     )
@@ -506,11 +588,9 @@ export async function proxyLuna(
             message: "模型响应未完整结束，已保留待核对额度",
             param: null,
           };
-          const event = {
-            type: "error",
-            sequence_number: sequence + 1,
-            ...fields,
-          };
+          const event = responses
+            ? { type: "error", sequence_number: sequence + 1, ...fields }
+            : { error: { ...fields, type: "server_error" } };
           controller.enqueue(
             new TextEncoder().encode("data: " + JSON.stringify(event) + "\n\n"),
           );
@@ -529,6 +609,9 @@ export async function proxyLuna(
   return new Response(stream, {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
+      ...(p.compatibility
+        ? { "X-Inference-Compatibility": p.compatibility }
+        : {}),
       "Cache-Control": "no-store",
     },
   });

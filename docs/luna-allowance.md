@@ -38,19 +38,19 @@ Luna 继承现有 `qwen` 对话服务权限；没有对话权限、被禁用、�
 
 ## 调用
 
-OpenAI SDK 的 base URL 为 `https://api.hilex.me/v1`，模型 ID 从下表选择。云文本使用 Responses，支持 JSON 和 SSE。API Key 使用 `Authorization: Bearer <账号 API Key>`；账号 access_token 还需有效 `X-Client-ID`。客户端不能使用 Worker 的 OpenAI 密钥。
+OpenAI SDK 的 base URL 为 `https://api.hilex.me/v1`，模型 ID 从下表选择。支持 Chat Completions、Responses，以及两者的 SSE 流式输出。API Key 使用 `Authorization: Bearer <账号 API Key>`；账号 access_token 还需有效 `X-Client-ID`。客户端不能使用 Worker 的 OpenAI 密钥。
 
 ```json
 {
   "model": "gpt-6-luna",
-  "input": "你好",
-  "reasoning": {"effort": "medium"},
-  "max_output_tokens": 1024,
+  "messages": [{"role": "user", "content": "你好"}],
+  "reasoning_effort": "none",
+  "max_completion_tokens": 1024,
   "stream": true
 }
 ```
 
-上述 JSON POST 到 `/v1/responses`。云文本请求走其他推理端点时网关返回 `422 responses_required`。`GET /v1/models` 会列出可配置使用的 Luna，自建模型后端停机也不影响 Luna 的发现和调用。
+上述 JSON POST 到 `/v1/chat/completions`。Responses POST `/v1/responses`，使用 `input` 和 `max_output_tokens`。`GET /v1/models` 会列出可配置使用的 Luna，自建模型后端停机也不影响 Luna 的发现和调用。
 
 支持文本、图片输入和客户端自定义 function 工具，拒绝文件/音频、未开放的 OpenAI 托管工具、隐藏历史会话引用、后台执行、多候选和自行指定付费处理档位。单次输出默认上限 4096、最大 16384 tokens；文本输入采用 UTF-8 字节数加协议余量估计上界；图片按每张 100,000 tokens 保守预留（不是精确图片 tokenizer），Base64 图片字节不按文本计费。输入预估与输出上限合计最多 1,050,000 tokens，网页搜索额外预留 128,000 tokens 并计入同一上限。预估输入超过 272,000 tokens 时按长上下文费率预留，完成后按提供方实际 usage 选择费率结算。长上下文的输入及缓存费率为常规档的 2 倍，输出为 1.5 倍。这些限制让每次请求可在发出前预留完整预算。模型本身支持的更多能力见 [OpenAI 官方模型说明](https://developers.openai.com/api/docs/models/gpt-6-luna)。
 
@@ -87,13 +87,15 @@ OpenAI SDK 的 base URL 为 `https://api.hilex.me/v1`，模型 ID 从下表选�
 
 官方参考 [Responses 工具计量](https://developers.openai.com/api/reference/resources/responses/methods/create)、[Web search](https://developers.openai.com/api/docs/guides/tools-web-search) 和 [价格](https://developers.openai.com/api/docs/pricing)。
 
-## 自定义工具与错误定位
+## 工具调用兼容与 400 定位
 
-使用 Responses 的扁平函数定义和工具选择字段。工具定义中的 `strict` 默认为 `false`，显式 `strict:true` 由客户端提供符合严格模式的 Schema。网关保留客户端选择的 `reasoning.effort`。模型不支持的推理档位在网关校验时返回 422。
+Helix 云文本的普通聊天可使用 Chat Completions 或 Responses。所有自定义工具调用和工具历史均使用 Responses；访问 Chat Completions 时网关返回 HTTP 422 和 `responses_required`。客户端通过 `reasoning.effort` 选择推理强度，并使用匹配的 `call_id` 回传 `function_call_output`。仅 Luna 开放计量后的内置 `web_search`。
 
-接收 `function_call` 后执行函数，使用相同的 `call_id` 回传 `function_call_output`，同时提供所需的完整上下文。流式调用应等待函数参数完整后再执行。仅 Luna 开放内置 `web_search`。
+Responses 函数采用扁平定义。网关仍接受旧式嵌套定义并规范化为扁平格式，tool_choice 必须引用本次 tools 中的函数。未显式设置 `strict` 的函数使用 `false`，显式 `strict:true` 由客户端提供符合严格模式的 Schema。
 
-上游拒绝可按 `X-Request-ID` 查询 `upstream_status`、`upstream_error_code`、`upstream_error_param` 和上游请求 ID。明确的上游拒绝会释放预留额度。
+上游拒绝可按 `X-Request-ID` 查询上游状态、错误码、参数位置及上游请求 ID。明确的上游拒绝会释放预留额度。
+
+参考：[OpenAI Luna 工具限制](https://developers.openai.com/api/docs/models/gpt-6-luna.md)、[函数调用协议](https://developers.openai.com/api/docs/guides/function-calling.md)。
 
 ## 全站每月 200 美元预算
 
@@ -107,7 +109,7 @@ OpenAI SDK 的 base URL 为 `https://api.hilex.me/v1`，模型 ID 从下表选�
 
 ## 图片输入
 
-Responses 使用 `{"type":"input_image","image_url":"https://example.com/image.png","detail":"auto"}`。可以与 `input_text` 混合。
+Chat Completions 使用 user.content 中的 `{"type":"image_url","image_url":{"url":"https://example.com/image.png","detail":"auto"}}`；Responses 使用 `{"type":"input_image","image_url":"https://example.com/image.png","detail":"auto"}`。可以与 text / input_text 混合。
 
 图片接受不含凭据的 HTTPS URL，或 PNG/JPEG/WebP/GIF 的 Base64 data URL。远程图片由 OpenAI 获取，网关不下载用户 URL；file_id、SVG、音频和文件输入仍不开放。每请求最多 8 张图片（包括历史消息），云聊天和 Responses 的完整 JSON 请求体上限为 12 MiB；detail 支持 auto / low / high / original，上游最终校验模型支持范围和图片内容。图片不写入日志或账本。
 

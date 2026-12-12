@@ -4,7 +4,7 @@
 
 ## OpenAI 出站模式
 
-生产默认 `OPENAI_TRANSPORT=local`：客户端 → Worker（认证、限频、预留额度）→ Tunnel → 本机私有转发 → OpenAI → Worker（流式处理、结算）→ 客户端。覆盖 Responses、嵌入、ASR HTTP/SSE 和 Realtime 合成；合成的 Realtime 协议及 PCM 转换仍由 Worker 控制。本机仅转发，不再次查询 D1，不改变客户端协议和额度。
+生产默认 `OPENAI_TRANSPORT=local`：客户端 → Worker（认证、限频、预留额度）→ Tunnel → 本机私有转发 → OpenAI → Worker（流式处理、结算）→ 客户端。覆盖 Chat Completions、Responses、ASR HTTP/SSE 和 Realtime 合成；合成的 Realtime 协议及 PCM 转换仍由 Worker 控制。本机仅转发，不再次查询 D1，不改变客户端协议和额度。
 
 保留 `OPENAI_TRANSPORT=worker`：Worker 直接请求 OpenAI；下面表格描述此模式。两种模式都不会自动失败重试或切换出口，避免重复生成和计费。`GET https://api.hilex.me/healthz` 的 `openai_transport` 字段可确认部署模式。
 

@@ -27,6 +27,7 @@ test("OpenAI transport preserves direct route and forwards HTTP and realtime onl
     transport,
   );
   for (const path of [
+    "chat/completions",
     "responses",
     "embeddings",
     "audio/transcriptions",
@@ -42,9 +43,6 @@ test("OpenAI transport preserves direct route and forwards HTTP and realtime onl
   }
   await assert.rejects(relay("https://evil.test/v1/responses", options));
   await assert.rejects(relay("https://api.openai.com/v1/files", options));
-  await assert.rejects(
-    relay("https://api.openai.com/v1/chat/completions", options),
-  );
   assert.throws(() => openaiRoute({ OPENAI_TRANSPORT: "typo" }));
   assert.throws(() => openaiRoute({ OPENAI_TRANSPORT: "local" }));
 });

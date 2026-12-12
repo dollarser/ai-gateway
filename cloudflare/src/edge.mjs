@@ -653,8 +653,7 @@ export async function edgeAPI(request, env, ctx) {
             request,
             service === "asr"
               ? 22 * 1024 * 1024
-              : path === "/v1/chat/completions" ||
-                  CLOUD_TEXT_PATHS.includes(path)
+              : CLOUD_TEXT_PATHS.includes(path)
                 ? CLOUD_TEXT_BODY_LIMIT
                 : 4 * 1024 * 1024,
           )
@@ -858,11 +857,7 @@ export async function edgeAPI(request, env, ctx) {
         trace.provider = "openai";
         trace.protocol = payload.stream ? "sse" : "http";
         if (!CLOUD_TEXT_PATHS.includes(path))
-          throw new Denied(
-            422,
-            "OpenAI 云文本模型请使用 /v1/responses",
-            "responses_required",
-          );
+          throw new Denied(422, "云文本模型使用 Chat Completions 或 Responses");
         const authorizedLease = await requirePublicModel(
           store,
           payload.model,
@@ -875,6 +870,7 @@ export async function edgeAPI(request, env, ctx) {
           store,
           ctx,
           payload,
+          path === "/v1/responses",
           providerTransport(store, lease, trace, ctx, fetch, env),
           authorizedLease,
         );

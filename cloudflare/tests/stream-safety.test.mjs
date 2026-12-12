@@ -10,7 +10,7 @@ function store() {
   return {
     writes: [],
     async first() {
-      return { user_id: 1, path: "/v1/responses" };
+      return { user_id: 1, path: "/v1/chat/completions" };
     },
     async run(...a) {
       this.writes.push(a);
@@ -20,11 +20,11 @@ function store() {
 }
 const payload = {
   model: "gpt-6-luna",
-  input: "hi",
+  messages: [{ role: "user", content: "hi" }],
   stream: true,
 };
 const req = () =>
-  new Request("https://worker/internal/openai/responses", {
+  new Request("https://worker/internal/openai/chat-completions", {
     headers: { "X-Gateway-Lease": "lease" },
   });
 test("Premature SSE EOF reports interruption; explicit provider failures pass through with reservation retained", async () => {
@@ -39,6 +39,7 @@ test("Premature SSE EOF reports interruption; explicit provider failures pass th
       db,
       null,
       payload,
+      false,
       async () => new Response(data),
     );
     const actual = await r.text();
@@ -55,12 +56,13 @@ test("Successful SSE requires final usage and completion; cancelled read aborts 
     db,
     null,
     payload,
+    false,
     async () =>
       new Response(
-        'data: {"type":"response.completed","response":{"id":"resp","usage":{"input_tokens":20,"output_tokens":5}}}\n\n',
+        'data: {"id":"chat","usage":{"prompt_tokens":20,"completion_tokens":5}}\n\ndata: [DONE]\n\n',
       ),
   );
-  assert.match(await r.text(), /response.completed/);
+  assert.match(await r.text(), /DONE/);
   assert.equal(db.writes.length, 2);
   assert.equal(db.writes[1][1], 25);
   let cancelled = false,
@@ -72,6 +74,7 @@ test("Successful SSE requires final usage and completion; cancelled read aborts 
     other,
     null,
     payload,
+    false,
     async (url, options) => {
       signal = options.signal;
       return new Response(

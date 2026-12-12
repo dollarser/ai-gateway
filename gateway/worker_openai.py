@@ -67,11 +67,12 @@ async def catalog(app, lease, include_services=False):
 
 def proxy_request(app, lease, path, payload):
     origin, headers = connection(app, lease)
-    if path != "/v1/responses":
-        raise Denied(422, "OpenAI 云文本模型请使用 /v1/responses")
+    if path not in {"/v1/chat/completions", "/v1/responses"}:
+        raise Denied(400, "Luna 请使用 Chat Completions 或 Responses 接口")
+    operation = "responses" if path == "/v1/responses" else "chat-completions"
     return app.state.client.build_request(
         "POST",
-        origin + "/internal/openai/responses",
+        origin + "/internal/openai/" + operation,
         headers=headers,
         content=json.dumps(payload, ensure_ascii=False).encode(),
         timeout=httpx.Timeout(870, connect=5),
