@@ -89,7 +89,7 @@ OpenAI SDK 的 base URL 为 `https://api.hilex.me/v1`，模型 ID 从下表选�
 
 ## 工具调用兼容与 400 定位
 
-Helix 云文本的普通聊天可使用 Chat Completions 或 Responses。所有自定义工具调用和工具历史均使用 Responses；访问 Chat Completions 时网关返回 HTTP 422 和 `responses_required`。客户端通过 `reasoning.effort` 选择推理强度，并使用匹配的 `call_id` 回传 `function_call_output`。仅 Luna 开放计量后的内置 `web_search`。
+云文本支持 Chat Completions 和 Responses。Luna 的 Chat Completions 自定义函数按 OpenAI 要求显式传 `reasoning_effort:"none"`。需要推理加工具时使用 Responses。网关保留请求中的推理强度，由 OpenAI 校验模型与工具组合。Responses 使用匹配的 `call_id` 回传 `function_call_output`。仅 Luna 开放计量后的内置 `web_search`。
 
 Responses 函数采用扁平定义。网关仍接受旧式嵌套定义并规范化为扁平格式，tool_choice 必须引用本次 tools 中的函数。未显式设置 `strict` 的函数使用 `false`，显式 `strict:true` 由客户端提供符合严格模式的 Schema。
 

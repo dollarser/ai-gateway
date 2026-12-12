@@ -108,7 +108,7 @@ proof 仅保存在内存，过期、取消、改邮箱、切换用途、离页�
 {"model":"gpt-6-luna","messages":[{"role":"user","content":"你好"}],"max_completion_tokens":256,"stream":true}
 ```
 
-普通聊天（包括图片输入）可用 Chat Completions 或 Responses。OpenAI 云文本请求如果带工具声明或工具调用历史，应从本轮开始走 `/v1/responses`，工具结果使用原 `call_id` 提交 `function_call_output`。根据目录的 `tool_calling.reasoning_tools_endpoint` 选择工具路由。请求走错接口会收到 HTTP 422 和 `error.code=responses_required`，客户端可据此提示切换。客户端须提供完整上下文。
+普通聊天（包括图片输入）可用 Chat Completions 或 Responses。自定义工具可按模型官方规格选择接口：Luna 的 Chat Completions 函数调用须显式传 `reasoning_effort:"none"`；Sol 的工具调用使用 Responses。网关保留客户端所选的推理强度，模型与工具组合由 OpenAI 校验，标准错误沿用 OpenAI 的状态和字段。Responses 工具结果使用原 `call_id` 提交 `function_call_output`，客户端须提供完整上下文。
 
 保存 `X-Request-ID` 以便排障。Responses 通过 `reasoning.effort` 传递所选推理强度。完整支持范围和工具回传格式见 [Luna 协议](luna-allowance.md)。
 

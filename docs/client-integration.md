@@ -12,7 +12,7 @@
 | 用途 | 接口 | 模型 / 响应 |
 |---|---|---|
 | 普通聊天、图片输入 | POST /v1/chat/completions 或 /v1/responses | 按模型目录选择 |
-| OpenAI 云文本工具调用 | POST /v1/responses | 声明函数并用原 call_id 回传结果 |
+| OpenAI 云文本工具调用 | 优先 POST /v1/responses；Luna 可用 Chat Completions + `reasoning_effort:"none"` | 按所选协议回传工具结果，模型限制由 OpenAI 校验 |
 | 文件识别 | POST /v1/audio/transcriptions | multipart，model=gpt-transcribe、file；支持 json/text 或 JSON SSE |
 | 合成 | POST /v1/audio/speech | model=gpt-realtime-2.1-mini、input；仅原始 PCM，24kHz、16-bit little-endian、单声道 |
 | 自建模型与语音 WebSocket | 依部署开放 | [自建语音协议](self-hosted-voice.md)，与云模型协议分开 |

@@ -909,11 +909,11 @@ test("Luna blocks bypass fields, invalid image input and wrong service leases be
   const wrong = await lunaLease(key, "/v1/models");
   assert.equal((await lunaCall(wrong)).status, 403);
   assert.equal(providerCalls, before);
-  const blocked = await lunaCall(lease, {
+  const chat = await lunaCall(lease, {
+    reasoning_effort: "none",
     messages: [{ role: "tool", tool_call_id: "call_client", content: "sunny" }],
   });
-  assert.equal(blocked.status, 422);
-  assert.equal(blocked.body.error_code, "responses_required");
+  assert.equal(chat.status, 200);
   const valid = await lunaCall(
     await lunaLease(key, "/v1/responses"),
     {
@@ -2258,21 +2258,28 @@ test("edge TTS defaults to PCM, supports streaming, rejects other formats before
   }
 });
 
-test("Edge cloud tool requests require Responses and retain native provider diagnostics", async () => {
-  const { key } = await lunaUser("edge-tools");
+test("Edge forwards Chat tools and returns native OpenAI validation errors", async () => {
+  const { uid, key } = await lunaUser("edge-tools");
   const tool = {
     type: "function",
     name: "lookup",
     parameters: { type: "object", properties: {} },
   };
-  const blocked = await apiCall("/v1/chat/completions", key, {
+  const chat = {
     model: "gpt-6-luna",
     messages: [{ role: "user", content: "lookup" }],
     reasoning_effort: "none",
     tools: [tool],
-  });
-  assert.equal(blocked.status, 422);
-  assert.equal(blocked.body.error.code, "responses_required");
+  };
+  const accepted = await apiCall("/v1/chat/completions", key, chat);
+  assert.equal(accepted.status, 200);
+  assert.equal(lastProviderPayload.reasoning_effort, "none");
+  assert.equal(lastProviderPayload.tools[0].function.name, "lookup");
+  await new Store(db).run(
+    "UPDATE users SET allowed_model_ids=? WHERE id=?",
+    JSON.stringify(["gpt-6-luna", "gpt-6.2-sol"]),
+    uid,
+  );
   const payload = {
     model: "gpt-6-luna",
     input: "lookup",
@@ -2284,7 +2291,13 @@ test("Edge cloud tool requests require Responses and retain native provider diag
   assert.equal(lastProviderPayload.reasoning.effort, "medium");
   openaiMode = "parameter-error";
   try {
-    const r = await apiCall("/v1/responses", key, payload);
+    const r = await apiCall("/v1/chat/completions", key, {
+      ...chat,
+      model: "gpt-6.2-sol",
+      reasoning_effort: "medium",
+    });
+    assert.equal(lastProviderPayload.model, "gpt-6.2-sol");
+    assert.equal(lastProviderPayload.reasoning_effort, "medium");
     assert.equal(r.status, 400);
     assert.deepEqual(r.body, {
       error: {

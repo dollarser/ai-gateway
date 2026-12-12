@@ -133,35 +133,8 @@ export function preparePayload(payload, responses) {
     Object.keys(payload).some((k) => !allowed.includes(k))
   )
     throw new Denied(422, "Luna 包含未开放的字段");
-  const model = CLOUD_TEXT_MODELS.get(payload.model);
-  if (!model) throw new Denied(400, "此 OpenAI 对话模型未接入");
-  if (
-    !responses &&
-    (payload.tools?.length ||
-      (payload.tool_choice != null && payload.tool_choice !== "none") ||
-      (Array.isArray(payload.messages) &&
-        payload.messages.some(
-          (m) =>
-            m?.tool_calls?.length ||
-            m?.function_call ||
-            ["tool", "function"].includes(m?.role),
-        )))
-  ) {
-    throw new Denied(
-      422,
-      "OpenAI 云文本工具调用请使用 /v1/responses",
-      "responses_required",
-    );
-  }
-  if (
-    !model.reasoningNone &&
-    (responses ? payload.reasoning?.effort : payload.reasoning_effort) ===
-      "none"
-  )
-    throw new Denied(
-      422,
-      "此模型需要启用推理，请选择 low 或更高的 reasoning effort",
-    );
+  if (!CLOUD_TEXT_MODELS.has(payload.model))
+    throw new Denied(400, "此 OpenAI 对话模型未接入");
   if (payload.stream !== undefined && typeof payload.stream !== "boolean")
     throw new Denied(422, "stream 必须为布尔值");
   if (responses) {

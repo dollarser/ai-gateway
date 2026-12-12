@@ -19,24 +19,20 @@ const chat = {
   messages: [{ role: "user", content: "Look up Tokyo" }],
   tools: [tool],
 };
-test("Plain Chat preserves reasoning and cloud tool requests require Responses", () => {
-  const { tools, ...plain } = chat;
+test("Chat and Responses leave each model's reasoning and function support to OpenAI", () => {
   for (const model of ["gpt-6-luna", "gpt-6.2-sol"]) {
-    const base = { ...plain, model, reasoning_effort: "medium" };
-    assert.equal(
-      preparePayload(base, false).payload.reasoning_effort,
-      "medium",
-    );
-    for (const fields of [
-      { tools },
-      { tool_choice: "required" },
-      { messages: [{ role: "assistant", tool_calls: [{ type: "function" }] }] },
-      { messages: [{ role: "tool", tool_call_id: "call_1", content: "ok" }] },
-    ]) {
-      assert.throws(() => preparePayload({ ...base, ...fields }, false), {
-        status: 422,
-        code: "responses_required",
-      });
+    for (const effort of [undefined, "medium", "none"]) {
+      const chatResult = preparePayload(
+        { ...chat, model, reasoning_effort: effort },
+        false,
+      );
+      assert.equal(chatResult.payload.reasoning_effort, effort);
+      assert.equal(chatResult.payload.tools[0].function.name, "lookup");
+      const result = preparePayload(
+        { model, input: "hi", tools: [tool], reasoning: { effort } },
+        true,
+      );
+      assert.equal(result.payload.reasoning.effort, effort);
     }
   }
 });
