@@ -5,107 +5,43 @@ import { preparePayload } from "../src/luna.mjs";
 import { compressedDuration } from "../src/audio-duration.mjs";
 const tool = {
   type: "function",
-  function: {
-    name: "lookup",
-    parameters: {
-      type: "object",
-      properties: { city: { type: "string" } },
-      required: ["city"],
-    },
+  name: "lookup",
+  parameters: {
+    type: "object",
+    properties: { city: { type: "string" } },
+    required: ["city"],
   },
 };
-const chat = {
-  model: "gpt-6-luna",
-  messages: [{ role: "user", content: "Look up Tokyo" }],
-  tools: [tool],
-};
-test("Chat tools normalize reasoning and follow-up history", () => {
-  for (const effort of [undefined, "medium", "high", "none"]) {
-    const r = preparePayload(
-      { ...chat, ...(effort ? { reasoning_effort: effort } : {}) },
-      false,
+test("Responses accepts native function tools and retains reasoning for Sol and Luna", () => {
+  for (const model of ["gpt-6.2-sol", "gpt-6-luna"]) {
+    const payload = {
+      model,
+      input: "Look up Tokyo",
+      tools: [tool],
+      reasoning: { effort: "medium" },
+      tool_choice: { type: "function", name: "lookup" },
+    };
+    const r = preparePayload(payload);
+    assert.deepEqual(r.payload.reasoning, payload.reasoning);
+    assert.deepEqual(r.payload.tool_choice, payload.tool_choice);
+    assert.equal(r.payload.tools[0].name, "lookup");
+    assert.throws(
+      () =>
+        preparePayload({
+          ...payload,
+          tools: [{ type: "function", function: tool }],
+        }),
+      /name/,
     );
-    assert.equal(r.payload.reasoning_effort, "none");
-    assert.equal(r.payload.tools[0].function.strict, false);
-    assert.equal(
-      r.compatibility.includes("chat-tools-reasoning-none"),
-      effort !== "none",
+    assert.throws(
+      () =>
+        preparePayload({
+          ...payload,
+          tool_choice: { type: "function", name: "missing" },
+        }),
+      /tool_choice/,
     );
   }
-  const follow = preparePayload(
-    {
-      ...chat,
-      tools: undefined,
-      messages: [
-        {
-          role: "assistant",
-          tool_calls: [
-            {
-              id: "call_1",
-              type: "function",
-              function: { name: "lookup", arguments: "{}" },
-            },
-          ],
-        },
-        { role: "tool", tool_call_id: "call_1", content: "OK" },
-      ],
-    },
-    false,
-  );
-  assert.equal(follow.payload.reasoning_effort, "none");
-  assert.equal(
-    preparePayload(
-      { ...chat, tools: undefined, reasoning_effort: "high" },
-      false,
-    ).payload.reasoning_effort,
-    "high",
-  );
-});
-test("Function descriptors and forced tool choice normalize for both endpoints", () => {
-  const flat = { type: "function", ...tool.function };
-  const c = preparePayload(
-    {
-      ...chat,
-      tools: [flat],
-      tool_choice: { type: "function", name: "lookup" },
-    },
-    false,
-  );
-  assert.equal(c.payload.tool_choice.function.name, "lookup");
-  assert.equal(c.payload.tools[0].function.name, "lookup");
-  const r = preparePayload(
-    {
-      model: "gpt-6-luna",
-      input: "Lookup",
-      tools: [tool],
-      tool_choice: { type: "function", function: { name: "lookup" } },
-      reasoning: { effort: "low" },
-    },
-    true,
-  );
-  assert.equal(r.payload.reasoning.effort, "low");
-  assert.equal(r.payload.tools[0].name, "lookup");
-  assert.equal(r.payload.tools[0].function, undefined);
-  assert.equal(r.payload.tool_choice.name, "lookup");
-  assert.throws(
-    () =>
-      preparePayload(
-        { ...chat, tool_choice: { type: "function", name: "missing" } },
-        false,
-      ),
-    /tool_choice/,
-  );
-  assert.throws(
-    () =>
-      preparePayload(
-        {
-          ...chat,
-          tools: [{ type: "function", function: { name: "bad name" } }],
-        },
-        false,
-      ),
-    /name/,
-  );
 });
 const fixtures = JSON.parse(
   await readFile(new URL("./audio-fixtures.json", import.meta.url)),

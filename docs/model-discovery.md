@@ -60,7 +60,7 @@
 
 1. 完整发现调用 `/v1/models?output_modalities=all`。
 2. 用 `architecture.output_modalities` 包含 `text` 的当前文本模型填充对话选择器；包含 `embeddings` 的填充嵌入选择器。按数组成员判断，不按模型名称猜测。
-3. 对话请求继续使用 `/v1/chat/completions`，嵌入请求继续使用 `/v1/embeddings`。
+3. 按目录中的 `endpoints` 路由。云文本走 `/v1/responses`，自建对话可走 `/v1/chat/completions`，嵌入走 `/v1/embeddings`。
 4. 服务地址、认证头和推理请求体不变；不要再依赖先前建议但未上线的 `capabilities` 字符串数组。
 
 示例：

@@ -215,34 +215,27 @@ async function provider(request) {
         )
       : Response.json(searched);
   }
+  assert.equal(new URL(request.url).pathname, "/v1/responses");
+  const value = {
+    id: "resp-test",
+    status: "completed",
+    output: [],
+    usage: {
+      input_tokens: usage.prompt_tokens,
+      output_tokens: usage.completion_tokens,
+      input_tokens_details: usage.prompt_tokens_details,
+    },
+  };
   if (p.stream) {
-    const responseMode = new URL(request.url).pathname === "/v1/responses";
-    const event = responseMode
-      ? {
-          type: "response.completed",
-          response: {
-            id: "resp-test",
-            usage: {
-              input_tokens: 100,
-              output_tokens: 20,
-              input_tokens_details: { cached_tokens: 40 },
-            },
-          },
-        }
-      : { id: "chat-test", choices: [], usage };
-    const value =
+    const event =
       openaiMode === "truncated"
-        ? 'data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'
-        : "data: " + JSON.stringify(event) + "\n\ndata: [DONE]\n\n";
-    return new Response(value, {
+        ? { type: "response.output_text.delta", delta: "hi" }
+        : { type: "response.completed", response: value };
+    return new Response("data: " + JSON.stringify(event) + "\n\n", {
       headers: { "Content-Type": "text/event-stream" },
     });
   }
-  return Response.json({
-    id: "chat-test",
-    choices: [{ message: { role: "assistant", content: "hello" } }],
-    usage,
-  });
+  return Response.json(value);
 }
 const secret = "test-internal-secret-".repeat(3);
 // Historical tests name fixtures for readability; all real HTTP logins use
@@ -764,21 +757,15 @@ async function lunaUser(name, monthly = 10000000) {
     .run();
   return { uid, key };
 }
-async function lunaLease(key, path = "/v1/chat/completions") {
+async function lunaLease(key, path = "/v1/responses") {
   const r = await internal("acquire", { raw: key, service: "qwen", path });
   assert.equal(r.status, 200);
   return r.body.lease;
 }
-function lunaCall(lease, payload = {}, responses = false) {
+function lunaCall(lease, payload = {}) {
   return call(
-    "/internal/openai/" + (responses ? "responses" : "chat-completions"),
-    {
-      model: "gpt-6-luna",
-      ...(responses
-        ? { input: "hi" }
-        : { messages: [{ role: "user", content: "hi" }] }),
-      ...payload,
-    },
+    "/internal/openai/responses",
+    { model: "gpt-6-luna", input: "hi", ...payload },
     { access: secret, headers: { "X-Gateway-Lease": lease } },
   );
 }
@@ -858,8 +845,8 @@ test("Luna reservations are atomic across keys and access tokens, zero disables,
   const a = await lunaLease(secondKey),
     b = await lunaLease(access);
   const results = await Promise.all([
-    lunaCall(a, { max_completion_tokens: 1 }),
-    lunaCall(b, { max_completion_tokens: 1 }),
+    lunaCall(a, { max_output_tokens: 1 }),
+    lunaCall(b, { max_output_tokens: 1 }),
   ]);
   assert.deepEqual(results.map((r) => r.status).sort(), [429, 502]);
   await db
@@ -867,7 +854,7 @@ test("Luna reservations are atomic across keys and access tokens, zero disables,
     .bind(uid)
     .run();
   assert.equal(
-    (await lunaCall(await lunaLease(key), { max_completion_tokens: 1 })).status,
+    (await lunaCall(await lunaLease(key), { max_output_tokens: 1 })).status,
     502,
   );
   await db
@@ -875,7 +862,7 @@ test("Luna reservations are atomic across keys and access tokens, zero disables,
     .bind(uid)
     .run();
   assert.equal(
-    (await lunaCall(await lunaLease(key), { max_completion_tokens: 1 })).status,
+    (await lunaCall(await lunaLease(key), { max_output_tokens: 1 })).status,
     429,
   );
   openaiMode = "json";
@@ -888,8 +875,8 @@ test("Luna blocks bypass fields, invalid image input and wrong service leases be
     { model: "gpt-unknown" },
     { n: 20 },
     { service_tier: "priority" },
-    { max_completion_tokens: 0 },
-    { tools: [{ type: "web_search" }] },
+    { max_output_tokens: 0 },
+    { tools: [{ type: "tool_search" }] },
     {
       messages: [
         {
@@ -909,36 +896,27 @@ test("Luna blocks bypass fields, invalid image input and wrong service leases be
   const wrong = await lunaLease(key, "/v1/models");
   assert.equal((await lunaCall(wrong)).status, 403);
   assert.equal(providerCalls, before);
-  // Chat tool-call IDs link client-side function results, not stored provider state.
   const valid = await lunaCall(lease, {
-    reasoning_effort: "none",
-    messages: [
+    reasoning: { effort: "medium" },
+    input: [
       {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          {
-            id: "call_client",
-            type: "function",
-            function: { name: "weather", arguments: "{}" },
-          },
-        ],
+        type: "function_call",
+        call_id: "call_client",
+        name: "weather",
+        arguments: "{}",
       },
-      { role: "tool", tool_call_id: "call_client", content: "sunny" },
+      { type: "function_call_output", call_id: "call_client", output: "sunny" },
     ],
   });
   assert.equal(valid.status, 200);
 });
-test("Luna streams settle authoritative usage for Chat and Responses; truncated streams retain budget", async () => {
+test("Responses SSE settles authoritative usage and truncated streams retain their reservation", async () => {
   const { key } = await lunaUser("luna-stream");
-  for (const responses of [false, true]) {
-    const lease = await lunaLease(
-      key,
-      responses ? "/v1/responses" : "/v1/chat/completions",
-    );
+  for (const mode of ["json", "truncated"]) {
+    openaiMode = mode;
+    const lease = await lunaLease(key);
     const r = await mf.dispatchFetch(
-      "https://accounts.test/internal/openai/" +
-        (responses ? "responses" : "chat-completions"),
+      "https://accounts.test/internal/openai/responses",
       {
         method: "POST",
         headers: {
@@ -948,48 +926,27 @@ test("Luna streams settle authoritative usage for Chat and Responses; truncated 
         },
         body: JSON.stringify({
           model: "gpt-6-luna",
-          ...(responses
-            ? { input: "hi" }
-            : { messages: [{ role: "user", content: "hi" }] }),
+          input: "hi",
           stream: true,
         }),
       },
     );
     assert.equal(r.status, 200);
-    assert.match(await r.text(), /data:/);
-    assert.equal(
-      (
-        await db
-          .prepare(
-            "SELECT charged_tokens,settled FROM luna_usage WHERE lease=?",
-          )
-          .bind(lease)
-          .first()
-      ).charged_tokens,
-      120,
+    const output = await r.text();
+    const row = await new Store(db).first(
+      "SELECT * FROM luna_usage WHERE lease=?",
+      lease,
     );
+    if (mode === "json") {
+      assert.match(output, /response.completed/);
+      assert.equal(row.charged_tokens, 120);
+      assert.equal(row.settled, 1);
+    } else {
+      assert.match(output, /provider_stream_interrupted/);
+      assert.equal(row.settled, 0);
+      assert.equal(row.charged_tokens, row.reserved_tokens);
+    }
   }
-  openaiMode = "truncated";
-  const lease = await lunaLease(key);
-  const r = await mf.dispatchFetch(
-    "https://accounts.test/internal/openai/chat-completions",
-    {
-      method: "POST",
-      headers: { Authorization: "Bearer " + secret, "X-Gateway-Lease": lease },
-      body: JSON.stringify({
-        model: "gpt-6-luna",
-        messages: [{ role: "user", content: "hi" }],
-        stream: true,
-      }),
-    },
-  );
-  assert.match(await r.text(), /provider_stream_interrupted/);
-  const row = await db
-    .prepare("SELECT * FROM luna_usage WHERE lease=?")
-    .bind(lease)
-    .first();
-  assert.equal(row.settled, 0);
-  assert.equal(row.charged_tokens, row.reserved_tokens);
   openaiMode = "json";
 });
 test("Luna budgets can only be changed by admins and new account defaults are applied", async () => {
@@ -1554,23 +1511,21 @@ async function apiCall(path, key, payload, headers = {}) {
 }
 test("Cloud chat returns distinct 413 codes and records the validation cause", async () => {
   const { key } = await lunaUser("cloud-chat-request-limits");
-  const path = "/v1/chat/completions";
+  const path = "/v1/responses";
   const image = {
-    type: "image_url",
-    image_url: { url: "https://example.com/image.png" },
+    type: "input_image",
+    image_url: "https://example.com/image.png",
   };
   const accepted = await apiCall(path, key, {
     model: "gpt-6-luna",
-    messages: [
+    input: [
       {
         role: "user",
         content: [
-          { type: "text", text: "x".repeat(90000) },
+          { type: "input_text", text: "x".repeat(90000) },
           ...Array.from({ length: 8 }, () => ({
-            type: "image_url",
-            image_url: {
-              url: "data:image/png;base64," + "AAAA".repeat(140000),
-            },
+            type: "input_image",
+            image_url: "data:image/png;base64," + "AAAA".repeat(140000),
           })),
         ],
       },
@@ -1585,7 +1540,7 @@ test("Cloud chat returns distinct 413 codes and records the validation cause", a
   for (const [code, content] of examples) {
     const result = await apiCall(path, key, {
       model: "gpt-6-luna",
-      messages: [{ role: "user", content }],
+      input: [{ role: "user", content }],
     });
     assert.equal(result.status, 413);
     assert.equal(result.body.error.code, code);
@@ -1651,9 +1606,9 @@ test("Default model edits only affect new accounts; account grants cover local v
     );
     assert.equal(saved.status, 200);
     const before = { providerCalls, originCalls };
-    const chat = await apiCall("/v1/chat/completions", key, {
+    const chat = await apiCall("/v1/responses", key, {
       model: "gpt-6-luna",
-      messages: [{ role: "user", content: "hi" }],
+      input: "hi",
     });
     const speech = await apiCall("/v1/audio/speech", key, {
       model: "cosyvoice3",
@@ -1729,12 +1684,7 @@ test("User allowlists bound to the account filter model discovery and account-to
     assert.deepEqual(await models(b.key), [luna, astra]);
     assert.deepEqual(await models(login.body.access_token, client), [luna]);
     const chat = (key, model, headers) =>
-      apiCall(
-        "/v1/chat/completions",
-        key,
-        { model, messages: [{ role: "user", content: "hi" }] },
-        headers,
-      );
+      apiCall("/v1/responses", key, { model, input: "hi" }, headers);
     const before = providerCalls;
     assert.equal(
       (await chat(a.key, astra)).body.error.code,
@@ -1811,8 +1761,8 @@ test("Each new cloud language model is closed by default and can be independentl
       { method: "PATCH", access: admin },
     );
   for (const [id, [input, output]] of Object.entries(prices)) {
-    const payload = { model: id, messages: [{ role: "user", content: "hi" }] };
-    const endpoint = "/v1/chat/completions";
+    const payload = { model: id, input: "hi" };
+    const endpoint = "/v1/responses";
     const blocked = await apiCall(endpoint, key, payload);
     assert.equal(blocked.body.error.code, "model_not_allowed");
     try {
@@ -2017,7 +1967,7 @@ test("Sampled inference logs phase timings and relay estimates without exposing 
     );
   try {
     const result = await edgeAPI(
-      new Request("https://api.hilex.me/v1/chat/completions", {
+      new Request("https://api.hilex.me/v1/responses", {
         method: "POST",
         headers: {
           Authorization: "Bearer " + key,
@@ -2026,7 +1976,7 @@ test("Sampled inference logs phase timings and relay estimates without exposing 
         },
         body: JSON.stringify({
           model: "gpt-6-luna",
-          messages: [{ role: "user", content: "test" }],
+          input: "test",
         }),
       }),
       {
@@ -2073,9 +2023,9 @@ test("edge API authenticates directly, discovers cloud models without origin and
   assert.equal(models.headers.get("X-Inference-Execution"), "edge");
   assert.equal(models.body.data[0].id, "gpt-6-luna");
   assert.equal(originCalls, origins);
-  const r = await apiCall("/v1/chat/completions", key, {
+  const r = await apiCall("/v1/responses", key, {
     model: "gpt-6-luna",
-    messages: [{ role: "user", content: "hi" }],
+    input: "hi",
   });
   assert.equal(r.status, 200);
   assert.equal(originCalls, origins);
@@ -2251,32 +2201,27 @@ test("edge TTS defaults to PCM, supports streaming, rejects other formats before
   }
 });
 
-test("Edge Luna tools normalize arguments and retain safe provider diagnostics with zero charge", async () => {
-  const { uid, key } = await lunaUser("edge-tools");
+test("Responses preserves tool reasoning and forwards native provider diagnostics", async () => {
+  const { key } = await lunaUser("edge-tools");
   const payload = {
     model: "gpt-6-luna",
-    messages: [{ role: "user", content: "lookup" }],
-    reasoning_effort: "medium",
+    input: "lookup",
+    reasoning: { effort: "medium" },
     tools: [
       {
         type: "function",
-        function: {
-          name: "lookup",
-          parameters: { type: "object", properties: {} },
-        },
+        name: "lookup",
+        parameters: { type: "object", properties: {} },
       },
     ],
   };
-  const ok = await apiCall("/v1/chat/completions", key, payload);
+  const ok = await apiCall("/v1/responses", key, payload);
   assert.equal(ok.status, 200);
-  assert.equal(lastProviderPayload.reasoning_effort, "none");
-  assert.match(
-    ok.headers.get("X-Inference-Compatibility"),
-    /chat-tools-reasoning-none/,
-  );
+  assert.equal(lastProviderPayload.reasoning.effort, "medium");
+  assert.equal(ok.headers.get("X-Inference-Compatibility"), null);
   openaiMode = "parameter-error";
   try {
-    const r = await apiCall("/v1/chat/completions", key, payload);
+    const r = await apiCall("/v1/responses", key, payload);
     assert.equal(r.status, 400);
     assert.deepEqual(r.body, {
       error: {
@@ -2331,7 +2276,7 @@ test("OpenAI 403 records reference probe and provider identifiers without changi
     );
   };
   try {
-    const request = new Request("https://api.hilex.me/v1/chat/completions", {
+    const request = new Request("https://api.hilex.me/v1/responses", {
       method: "POST",
       headers: {
         Authorization: "Bearer " + key,
@@ -2340,7 +2285,7 @@ test("OpenAI 403 records reference probe and provider identifiers without changi
       },
       body: JSON.stringify({
         model: "gpt-6-luna",
-        messages: [{ role: "user", content: "test" }],
+        input: "test",
       }),
     });
     Object.defineProperty(request, "cf", {
@@ -2454,9 +2399,9 @@ test("Global budget controls are admin-only, atomic across accounts, and zero pr
     );
     const { key } = await lunaUser("global-zero"),
       before = providerCalls;
-    const r = await apiCall("/v1/chat/completions", key, {
+    const r = await apiCall("/v1/responses", key, {
       model: "gpt-6-luna",
-      messages: [{ role: "user", content: "hi" }],
+      input: "hi",
     });
     assert.equal(r.status, 429);
     assert.equal(r.body.error.code, "global_budget_exhausted");
@@ -4123,38 +4068,31 @@ test("Operational console alerts omit unchanged open episodes and log a resolved
   }
 });
 
-test("Vision works through both edge endpoints and settles actual usage", async () => {
+test("Responses vision preserves images and settles actual usage", async () => {
   const { uid, key } = await lunaUser("edge-vision");
   const catalog = await apiCall("/v1/models", key);
-  assert.deepEqual(catalog.body.data[0].architecture.input_modalities, [
-    "text",
-    "image",
-  ]);
-  for (const responses of [false, true]) {
-    const image = responses
-      ? {
-          type: "input_image",
-          image_url: "https://example.com/image.png",
-          detail: "high",
-        }
-      : {
-          type: "image_url",
-          image_url: { url: "data:image/png;base64,AAAA", detail: "high" },
-        };
-    const input = [{ role: "user", content: [image] }];
-    const r = await apiCall(
-      responses ? "/v1/responses" : "/v1/chat/completions",
-      key,
+  const model = catalog.body.data.find((m) => m.id === "gpt-6-luna");
+  assert.deepEqual(model.architecture.input_modalities, ["text", "image"]);
+  assert.deepEqual(model.endpoints, ["/v1/responses"]);
+  const old = await apiCall("/v1/chat/completions", key, {
+    model: model.id,
+    messages: [{ role: "user", content: "hi" }],
+  });
+  assert.equal(old.status, 422);
+  assert.equal(old.body.error.code, "responses_required");
+  for (const url of [
+    "https://example.com/image.png",
+    "data:image/png;base64,AAAA",
+  ]) {
+    const input = [
       {
-        model: "gpt-6-luna",
-        [responses ? "input" : "messages"]: input,
+        role: "user",
+        content: [{ type: "input_image", image_url: url, detail: "high" }],
       },
-    );
+    ];
+    const r = await apiCall("/v1/responses", key, { model: model.id, input });
     assert.equal(r.status, 200);
-    assert.deepEqual(
-      lastProviderPayload[responses ? "input" : "messages"],
-      input,
-    );
+    assert.deepEqual(lastProviderPayload.input, input);
   }
   const usage = await db
     .prepare(
@@ -4227,7 +4165,7 @@ test("Cancelling a dialogue releases concurrency even when upstream cancellation
     );
   try {
     const r = await edgeAPI(
-      new Request("https://api.hilex.me/v1/chat/completions", {
+      new Request("https://api.hilex.me/v1/responses", {
         method: "POST",
         headers: {
           Authorization: "Bearer " + key,
@@ -4235,7 +4173,7 @@ test("Cancelling a dialogue releases concurrency even when upstream cancellation
         },
         body: JSON.stringify({
           model: "gpt-6-luna",
-          messages: [{ role: "user", content: "hi" }],
+          input: "hi",
           stream: true,
         }),
       }),
@@ -4281,7 +4219,7 @@ test("Cancelling a dialogue releases concurrency even when upstream cancellation
 });
 
 test("Completed JSON and SSE release slots before the client drains the response", async () => {
-  for (const mode of ["json", "chat", "responses"]) {
+  for (const mode of ["json", "responses"]) {
     const { uid, key } = await lunaUser("backpressure-" + mode);
     await db
       .prepare("UPDATE users SET concurrency=1 WHERE id=?")
@@ -4292,26 +4230,19 @@ test("Completed JSON and SSE release slots before the client drains the response
     globalThis.fetch = async (url, options) =>
       provider(new Request(url, { ...options, duplex: "half" }));
     try {
-      const responses = mode === "responses";
       const r = await edgeAPI(
-        new Request(
-          "https://api.hilex.me/v1/" +
-            (responses ? "responses" : "chat/completions"),
-          {
-            method: "POST",
-            headers: {
-              Authorization: "Bearer " + key,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model: "gpt-6-luna",
-              stream: mode !== "json",
-              ...(responses
-                ? { input: "hi" }
-                : { messages: [{ role: "user", content: "hi" }] }),
-            }),
+        new Request("https://api.hilex.me/v1/responses", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + key,
+            "Content-Type": "application/json",
           },
-        ),
+          body: JSON.stringify({
+            model: "gpt-6-luna",
+            stream: mode !== "json",
+            input: "hi",
+          }),
+        }),
         { DB: db, OPENAI_API_KEY: "test-openai-key", INTERNAL_SECRET: secret },
         {
           waitUntil(p) {

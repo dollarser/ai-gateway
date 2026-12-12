@@ -1,7 +1,6 @@
 import { Denied } from "./store.mjs";
 const costsPath = "/v1/organization/costs";
 const paths = new Set([
-  "/v1/chat/completions",
   "/v1/responses",
   "/v1/embeddings",
   "/v1/audio/transcriptions",

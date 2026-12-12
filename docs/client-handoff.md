@@ -86,7 +86,7 @@ proof 仅保存在内存，过期、取消、改邮箱、切换用途、离页�
 
 | 模型 ID | 用途 | API 域名下的接口 |
 |---|---|---|
-| `gpt-6-luna` | 文本、图片输入与自定义工具 | `POST /v1/chat/completions`、`POST /v1/responses` |
+| `gpt-6-luna` | 文本、图片输入与自定义工具 | `POST /v1/responses` |
 | `gpt-transcribe` | 音频识别 | `POST /v1/audio/transcriptions` |
 | `gpt-realtime-2.1-mini` | 文字合成语音 | `POST /v1/audio/speech` |
 
@@ -100,19 +100,17 @@ proof 仅保存在内存，过期、取消、改邮箱、切换用途、离页�
 
 通过 `output_modalities=embeddings` 或 `all` 发现嵌入模型。付费云嵌入模型为 text-embedding-3-small；POST /v1/embeddings、input 字段、默认1536维/可选dimensions，账号token+ClientID或API Key鉴权不变，沿用qwen权限。Luna与small共享云文本月token额度及全站预算，small按自己的价格结算。完整限制和实例见[嵌入与模型发现](openai-embeddings.md)。
 
-## 5. Luna 文本与工具调用
+## 5. OpenAI 云文本与工具调用
 
-普通文本使用标准 Chat Completions 或 Responses 请求，model 精确为 `gpt-6-luna`。示例：
+所有接入的 OpenAI 云文本模型统一使用 `POST /v1/responses`，普通聊天和工具调用共用此接口。自建模型按目录声明使用 Chat Completions 等接口，嵌入和语音沿用各自端点。
 
 ```json
-{"model":"gpt-6-luna","messages":[{"role":"user","content":"你好"}],"max_completion_tokens":256,"stream":true}
+{"model":"gpt-6-luna","input":"你好","reasoning":{"effort":"medium"},"max_output_tokens":256,"stream":true}
 ```
 
-Chat 带工具时客户端使用 `reasoning_effort:"none"`，网关也会做兼容处理；需要推理加工具时使用 Responses。两种接口的消息、工具及推理字段不同，不直接复用同一请求对象。客户端必须提交完整上下文，不能假设服务端保存对话或支持隐藏状态引用。
+旧客户端访问云模型的 Chat Completions 路径将收到 HTTP 422、`error.code=responses_required`。迁移时将 `messages`、`max_completion_tokens` 和 `reasoning_effort` 改为 Responses 的 `input`、`max_output_tokens` 和 `reasoning.effort`。工具采用扁平的 `{"type":"function","name":"…","parameters":{…}}`，执行完成后用原 `call_id` 提交 `function_call_output`。客户端提交完整上下文，函数项使用 `call_id` 关联，省略依赖服务端存储的条目引用和条目 ID。保留 `X-Request-ID` 便于排障。[Luna 协议](luna-allowance.md)
 
-保存 `X-Request-ID` 和可选 `X-Inference-Compatibility`。不要因 medium/none 的工具兼容问题反复提交同一调用。完整支持范围和工具回传格式见 [Luna 协议](luna-allowance.md)。
-
-Luna 已开放标准 Chat image_url 和 Responses input_image，模型发现声明 text、image 输入；图片来源、大小及预留额度详见 [Luna 图片输入](luna-allowance.md#图片输入)。云聊天和 Responses 每请求最多 8 张图（含历史），完整 JSON 上限为 12 MiB。输入预估与输出预留合计最多 1,050,000 tokens，启用搜索时还需在同一上限内预留搜索上下文。
+图片用 `input_image`。每请求最多 8 张图（含历史），完整 JSON 上限为 12 MiB。输入预估与输出预留合计最多 1,050,000 tokens，启用搜索时还需在同一上限内预留搜索上下文。[图片输入](luna-allowance.md#图片输入)
 
 ### 安卓接入 Luna 网页搜索
 

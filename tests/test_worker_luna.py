@@ -20,7 +20,7 @@ class LunaGatewayTests(GatewayHTTPFixture, unittest.TestCase):
         self.mock = httpx.AsyncClient(transport=httpx.MockTransport(backend))
         self.app.state.client = self.mock
 
-    def test_chat_and_responses_use_worker_lease_without_sglang_rewrites(self):
+    def test_responses_uses_worker_lease_without_sglang_rewrites(self):
         seen = []
 
         async def backend(request):
@@ -34,17 +34,8 @@ class LunaGatewayTests(GatewayHTTPFixture, unittest.TestCase):
             self.assertNotIn("x-client-id", request.headers)
             body = json.loads(request.content)
             self.assertEqual(body["model"], "gpt-6-luna")
-            if "messages" in body:
-                self.assertEqual(body["messages"][0]["role"], "developer")
-                self.assertEqual(body["reasoning_effort"], "none")
-                return httpx.Response(
-                    200,
-                    json={
-                        "id": "chat-id",
-                        "usage": {"prompt_tokens": 10, "completion_tokens": 2},
-                        "choices": [],
-                    },
-                )
+            self.assertEqual(body["input"], "hello")
+            self.assertEqual(body["reasoning"], {"effort": "medium"})
             return httpx.Response(
                 200,
                 json={
@@ -56,31 +47,29 @@ class LunaGatewayTests(GatewayHTTPFixture, unittest.TestCase):
 
         self.configure(backend)
         headers = {"Authorization": "Bearer " + self.key(["qwen"])["key"]}
-        for path, fields in [
-            (
-                "/v1/chat/completions",
-                {
-                    "messages": [{"role": "developer", "content": "hello"}],
-                    "reasoning_effort": "none",
-                },
-            ),
-            ("/v1/responses", {"input": "hello"}),
-        ]:
-            r = self.client.post(
-                "https://api.hilex.me" + path,
-                headers=headers,
-                json={"model": "gpt-6-luna", **fields},
-            )
-            self.assertEqual(r.status_code, 200)
-            self.assertEqual(r.headers["cache-control"], "no-store")
-        self.assertEqual(
-            seen, ["/internal/openai/chat-completions", "/internal/openai/responses"]
+        old = self.client.post(
+            "https://api.hilex.me/v1/chat/completions",
+            headers=headers,
+            json={
+                "model": "gpt-6-luna",
+                "messages": [{"role": "user", "content": "hello"}],
+            },
         )
-        rows = self.requests.values()
-        self.assertEqual(
-            sorted((r["prompt_tokens"], r["completion_tokens"]) for r in rows),
-            [(10, 2), (11, 3)],
+        self.assertEqual(old.status_code, 422)
+        r = self.client.post(
+            "https://api.hilex.me/v1/responses",
+            headers=headers,
+            json={
+                "model": "gpt-6-luna",
+                "input": "hello",
+                "reasoning": {"effort": "medium"},
+            },
         )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["cache-control"], "no-store")
+        self.assertEqual(seen, ["/internal/openai/responses"])
+        row = list(self.requests.values())[-1]
+        self.assertEqual((row["prompt_tokens"], row["completion_tokens"]), (11, 3))
 
     def test_catalog_retains_luna_when_local_models_are_down_and_filters_modalities(
         self,
@@ -104,18 +93,18 @@ class LunaGatewayTests(GatewayHTTPFixture, unittest.TestCase):
     def test_auth_required_and_local_bypass_cannot_use_cloud_budget(self):
         payload = {
             "model": "gpt-6-luna",
-            "messages": [{"role": "user", "content": "hi"}],
+            "input": "hi",
         }
         self.assertEqual(
             self.client.post(
-                "https://api.hilex.me/v1/chat/completions", json=payload
+                "https://api.hilex.me/v1/responses", json=payload
             ).status_code,
             401,
         )
         key = self.key(["asr"])["key"]
         self.assertEqual(
             self.client.post(
-                "https://api.hilex.me/v1/chat/completions",
+                "https://api.hilex.me/v1/responses",
                 json=payload,
                 headers={"Authorization": "Bearer " + key},
             ).status_code,
@@ -127,9 +116,7 @@ class LunaGatewayTests(GatewayHTTPFixture, unittest.TestCase):
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=self.app, client=("127.0.0.1", 12345))
             ) as c:
-                return await c.post(
-                    "http://127.0.0.1:18901/v1/chat/completions", json=payload
-                )
+                return await c.post("http://127.0.0.1:18901/v1/responses", json=payload)
 
         self.assertEqual(asyncio.run(local()).status_code, 403)
 
