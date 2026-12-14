@@ -111,6 +111,8 @@ Responses 函数采用扁平定义。网关仍接受旧式嵌套定义并规范�
 
 Chat Completions 使用 user.content 中的 `{"type":"image_url","image_url":{"url":"https://example.com/image.png","detail":"auto"}}`；Responses 使用 `{"type":"input_image","image_url":"https://example.com/image.png","detail":"auto"}`。可以与 text / input_text 混合。
 
+Responses 的工具图片可放在 `function_call_output.output` 数组中，与 `input_text` 一起返回。使用与用户图片相同的 `input_image` 格式，并用原工具调用的 `call_id` 关联结果。工具结果中的图片也计入请求图片数量和额度预留。
+
 图片接受不含凭据的 HTTPS URL，或 PNG/JPEG/WebP/GIF 的 Base64 data URL。远程图片由 OpenAI 获取，网关不下载用户 URL；file_id、SVG、音频和文件输入仍不开放。每请求最多 8 张图片（包括历史消息），云聊天和 Responses 的完整 JSON 请求体上限为 12 MiB；detail 支持 auto / low / high / original，上游最终校验模型支持范围和图片内容。图片不写入日志或账本。
 
 `GET /v1/models` 的 Luna 条目现在声明 `architecture.input_modalities=["text","image"]`、`output_modalities=["text"]`。客户端刷新模型列表后可启用图片入口，账号认证和 API 地址不变。图片预留较保守，剩余额度不足时可能被拒绝；未知用量继续保留预留，不能因为客户端取消就退款。

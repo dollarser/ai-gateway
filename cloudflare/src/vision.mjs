@@ -6,7 +6,7 @@ export function visionInput(responses) {
   let count = 0;
   const parts = new WeakSet();
   return {
-    check(v, role) {
+    check(v, role, toolOutput = false) {
       if (!["image_url", "input_image"].includes(v.type)) return false;
       const image = responses ? v : v.image_url;
       const url = responses ? v.image_url : image?.url;
@@ -15,7 +15,7 @@ export function visionInput(responses) {
         : ["type", "image_url"];
       if (
         v.type !== (responses ? "input_image" : "image_url") ||
-        role !== "user" ||
+        (role !== "user" && !(responses && toolOutput)) ||
         Object.keys(v).some((k) => !keys.includes(k)) ||
         !image ||
         typeof image !== "object" ||
@@ -27,7 +27,7 @@ export function visionInput(responses) {
       )
         throw new Denied(
           422,
-          "图片须使用 user 消息中的标准图片字段及有效 detail",
+          "图片须使用用户消息或 Responses 函数结果中的标准图片字段及有效 detail",
         );
       if (url.startsWith("data:")) {
         const data = url.match(

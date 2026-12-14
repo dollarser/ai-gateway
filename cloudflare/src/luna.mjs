@@ -182,6 +182,23 @@ export function preparePayload(payload, responses) {
         ].includes(k)
       )
         throw new Denied(422, "Luna 额度当前仅支持文本输入");
+      if (
+        responses &&
+        depth === 1 &&
+        v.type === "function_call_output" &&
+        k === "output" &&
+        Array.isArray(x)
+      ) {
+        for (const item of x) {
+          if (
+            item?.type === "input_image" &&
+            vision.check(item, undefined, true)
+          )
+            continue;
+          check(item, depth + 2, role);
+        }
+        continue;
+      }
       check(x, depth + 1, role);
     }
   }

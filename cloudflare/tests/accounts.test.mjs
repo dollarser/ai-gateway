@@ -899,7 +899,12 @@ test("Luna reservations are atomic across keys and access tokens, zero disables,
   openaiMode = "json";
 });
 test("Luna blocks bypass fields, invalid image input and wrong service leases before calling provider", async () => {
-  const { key } = await lunaUser("luna-validation");
+  const { key, uid } = await lunaUser("luna-validation");
+  await new Store(db).run(
+    "UPDATE users SET allowed_model_ids=? WHERE id=?",
+    JSON.stringify(["gpt-6-luna", "gpt-6.2-sol"]),
+    uid,
+  );
   const lease = await lunaLease(key),
     before = providerCalls;
   for (const p of [
@@ -953,6 +958,36 @@ test("Luna blocks bypass fields, invalid image input and wrong service leases be
     true,
   );
   assert.equal(valid.status, 200);
+  for (const detail of [undefined, "auto", "invalid"]) {
+    const result = await lunaCall(
+      await lunaLease(key, "/v1/responses"),
+      {
+        model: "gpt-6.2-sol",
+        input: [
+          {
+            type: "function_call",
+            call_id: "call_image",
+            name: "capture",
+            arguments: "{}",
+          },
+          {
+            type: "function_call_output",
+            call_id: "call_image",
+            output: [
+              { type: "input_text", text: "Captured image" },
+              {
+                type: "input_image",
+                image_url: "https://example.com/result.png",
+                detail,
+              },
+            ],
+          },
+        ],
+      },
+      true,
+    );
+    assert.equal(result.status, detail === "invalid" ? 422 : 200);
+  }
 });
 test("Luna streams settle authoritative usage for Chat and Responses; truncated streams retain budget", async () => {
   const { key } = await lunaUser("luna-stream");
