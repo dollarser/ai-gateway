@@ -1,5 +1,5 @@
 {
-  "name": "waylens-accounts-worker",
+  "name": "hilex-accounts-worker",
   "version": "0.1.0",
   "private": true,
   "type": "module",
