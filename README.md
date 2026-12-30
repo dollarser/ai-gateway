@@ -6,9 +6,9 @@
 
 ## 安卓客户端
 
-Helix Agent 是使用本项目账号服务和模型 API 的安卓客户端。客户端源码和服务端接口契约分别维护，可从以下入口查看。
+Hilex 是使用本项目账号服务和模型 API 的安卓客户端。客户端源码和服务端接口契约分别维护，可从以下入口查看。
 
-- [Helix Agent 源码仓库](https://github.com/dollarser/helix-agent)
+- [Hilex 源码仓库](https://github.com/dollarser/helix-agent)
 - [账号与模型 API 接入文档](docs/client-handoff.md)
 
 ## 运维文档导航

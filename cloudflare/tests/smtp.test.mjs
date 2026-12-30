@@ -48,6 +48,8 @@ test("SMTP TLS session parses fragmented multiline replies and sends only fixed 
   assert.equal(p.writes[1], "AUTH LOGIN\r\n");
   assert.equal(p.writes[3], btoa(config.smtp_password) + "\r\n");
   assert.match(p.writes[5], /^RCPT TO:<reader@example.com>/);
+  assert.ok(p.writes[7].includes("From: =?UTF-8?B?" + btoa("Hilex AI") + "?="));
+  assert.match(p.writes[7], /Subject: Hilex AI email verification code/);
   assert.match(p.writes[7], /Content-Transfer-Encoding: base64/);
   assert.equal(p.writes.at(-1), "QUIT\r\n");
   const body = p.writes[7]
@@ -58,7 +60,7 @@ test("SMTP TLS session parses fragmented multiline replies and sends only fixed 
     new TextDecoder().decode(
       Uint8Array.from(atob(body), (s) => s.charCodeAt(0)),
     ),
-    /012345/,
+    /Hilex AI.*012345/,
   );
 });
 test("SMTP authentication and truncated replies fail without leaking server text", async () => {
@@ -129,8 +131,8 @@ test("Reset emails distinguish recovery codes and password-change notifications 
     assert.match(
       mail,
       purpose === "password-reset"
-        ? /Subject: Helix AI password reset code/
-        : /Subject: Helix AI password changed/,
+        ? /Subject: Hilex AI password reset code/
+        : /Subject: Hilex AI password changed/,
     );
     if (purpose === "password-changed") assert.ok(!text.includes("012345"));
   }

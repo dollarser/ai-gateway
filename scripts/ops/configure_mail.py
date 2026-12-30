@@ -85,7 +85,7 @@ def main():
                 message = EmailMessage()
                 message["From"] = c["from_email"]
                 message["To"] = c["from_email"]
-                message["Subject"] = "Helix AI SMTP configuration test"
+                message["Subject"] = "Hilex AI SMTP configuration test"
                 message.set_content(
                     "SMTP configuration verification. No registration code is included."
                 )

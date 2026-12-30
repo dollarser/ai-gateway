@@ -56,7 +56,7 @@
 - 不额外增加 `capabilities`、`type` 等重复分类，不猜测工具、图片或其他未验证能力。
 - 描述的是部署暴露的能力，不代表 Key 权限或后端即时健康状态。
 
-## Helix 接入
+## Hilex 接入
 
 1. 完整发现调用 `/v1/models?output_modalities=all`。
 2. 用 `architecture.output_modalities` 包含 `text` 的当前文本模型填充对话选择器；包含 `embeddings` 的填充嵌入选择器。按数组成员判断，不按模型名称猜测。

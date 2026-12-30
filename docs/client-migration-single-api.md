@@ -177,4 +177,4 @@ WS 忙时关闭码 1013，协议错误／认证失败可能为 1008 或握手被
 
 ## 模型发现更新（2026-10-30）
 
-模型分类采用 OpenRouter 风格的 `architecture.input_modalities` / `output_modalities`，默认 `/v1/models` 仅返回文本输出模型。Helix 完整发现请改为 `/v1/models?output_modalities=all`；只选嵌入可用 `output_modalities=embeddings`。推理地址及认证不变，详见 [模型发现](model-discovery.md)。
+模型分类采用 OpenRouter 风格的 `architecture.input_modalities` / `output_modalities`，默认 `/v1/models` 仅返回文本输出模型。Hilex 完整发现请改为 `/v1/models?output_modalities=all`；只选嵌入可用 `output_modalities=embeddings`。推理地址及认证不变，详见 [模型发现](model-discovery.md)。

@@ -12,26 +12,26 @@ export function smtpSession(
 ) {
   const content =
     purpose === "email-changed"
-      ? "您的 Helix AI 登录邮箱已变更，原登录会话均已退出，API Key 保持有效。如果不是您本人操作，请立即联系管理员并检查账号安全。"
+      ? "您的 Hilex AI 登录邮箱已变更，原登录会话均已退出，API Key 保持有效。如果不是您本人操作，请立即联系管理员并检查账号安全。"
       : purpose === "email-change"
-        ? "您的 Helix AI 换绑邮箱验证码为：" +
+        ? "您的 Hilex AI 换绑邮箱验证码为：" +
           code +
           "\n验证码 10 分钟内有效，请勿向他人透露。只有您发起修改登录邮箱时才使用此码；如果不是本人操作，请忽略此邮件。"
         : purpose === "password-reset"
-          ? "您的 Helix AI 密码重置验证码为：" +
+          ? "您的 Hilex AI 密码重置验证码为：" +
             code +
             "\n验证码 10 分钟内有效，请勿向他人透露。只有您发起找回密码时才使用此码。如果不是您本人操作，请忽略此邮件，密码不会因此改变。"
           : purpose === "password-changed"
-            ? "您的 Helix AI 账号密码已通过邮箱验证重置，原登录会话均已退出。\n" +
+            ? "您的 Hilex AI 账号密码已通过邮箱验证重置，原登录会话均已退出。\n" +
               (code === "keys-revoked"
                 ? "所有 API Key 已停用。"
                 : "API Key 保持有效。") +
               "\n如果不是您本人操作，请立即联系管理员并检查邮箱安全。此邮件不包含密码。"
-            : "您的 Helix AI 邮箱验证码为：" +
+            : "您的 Hilex AI 邮箱验证码为：" +
               code +
               "\n验证码 10 分钟内有效，请勿向他人透露。\n如果不是您本人操作，请忽略此邮件。";
   const subject =
-    "Helix AI " +
+    "Hilex AI " +
     (purpose === "email-changed"
       ? "login email changed"
       : purpose === "email-change"
@@ -57,6 +57,10 @@ function encodeSubject(subject) {
   return chunks.map((part) => "=?UTF-8?B?" + base64(part) + "?=").join("\r\n ");
 }
 export async function smtpSend(socket, config, recipient, subject, content) {
+  const fromName =
+    config.from_name && config.from_name !== "Helix AI"
+      ? config.from_name
+      : "Hilex AI";
   const encodedSubject =
     /^[\x20-\x7e]+$/.test(subject) && subject.length <= 70
       ? subject
@@ -137,7 +141,7 @@ export async function smtpSend(socket, config, recipient, subject, content) {
       .join("\r\n");
     const message = [
       "From: =?UTF-8?B?" +
-        base64(config.from_name || "Helix AI") +
+        base64(fromName) +
         "?= <" +
         config.from_email +
         ">",
